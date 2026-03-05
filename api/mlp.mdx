@@ -1,0 +1,143 @@
+---
+title: "MLP"
+description: "Multi-Layer Perceptron for CSI modality translation"
+---
+
+## Overview
+
+The `MLP` class implements a simple Multi-Layer Perceptron used for translating WiFi CSI (Channel State Information) data from amplitude and phase modalities into a latent space representation. This neural network is built using PyTorch and serves as a core component of the modality translation network.
+
+## Class Definition
+
+### MLP
+
+A two-layer fully connected neural network with ReLU activation.
+
+```python
+class MLP(nn.Module):
+    def __init__(self, input_size, hidden_size, output_size)
+```
+
+#### Constructor Parameters
+
+<ParamField path="input_size" type="int" required>
+  The size of the input layer. For CSI data, this is typically 9 (representing a flattened 3×3 matrix).
+</ParamField>
+
+<ParamField path="hidden_size" type="int" required>
+  The size of the hidden layer. Default configuration uses 64 units.
+</ParamField>
+
+<ParamField path="output_size" type="int" required>
+  The size of the output layer representing the latent space dimensionality. Default configuration uses 32 for the CSI latent space.
+</ParamField>
+
+## Methods
+
+### forward
+
+Performs the forward pass through the network.
+
+```python
+def forward(self, x)
+```
+
+<ParamField path="x" type="torch.Tensor" required>
+  Input tensor of shape `(batch_size, input_size)`.
+</ParamField>
+
+<ResponseField name="return" type="torch.Tensor">
+  Output tensor of shape `(batch_size, output_size)` representing the latent space features.
+</ResponseField>
+
+## Architecture
+
+The MLP consists of the following layers:
+
+1. **First Fully Connected Layer**: `nn.Linear(input_size, hidden_size)`
+2. **ReLU Activation**: `nn.ReLU()`
+3. **Second Fully Connected Layer**: `nn.Linear(hidden_size, output_size)`
+
+## Usage Example
+
+```python
+import torch
+import torch.nn as nn
+import torch.optim as optim
+
+# Define the MLP architecture
+class MLP(nn.Module):
+    def __init__(self, input_size, hidden_size, output_size):
+        super(MLP, self).__init__()
+        self.fc1 = nn.Linear(input_size, hidden_size)
+        self.relu = nn.ReLU()
+        self.fc2 = nn.Linear(hidden_size, output_size)
+
+    def forward(self, x):
+        x = self.fc1(x)
+        x = self.relu(x)
+        x = self.fc2(x)
+        return x
+
+# Define dimensions
+input_size = 9      # (3 x 3) flattened size
+hidden_size = 64
+output_size = 32    # Latent space size
+
+# Create separate MLPs for amplitude and phase
+amplitude_mlp = MLP(input_size, hidden_size, output_size)
+phase_mlp = MLP(input_size, hidden_size, output_size)
+
+# Define loss function and optimizers
+criterion = nn.MSELoss()
+optimizer_amplitude = optim.Adam(amplitude_mlp.parameters(), lr=0.001)
+optimizer_phase = optim.Adam(phase_mlp.parameters(), lr=0.001)
+
+# Training loop
+num_epochs = 1000
+for epoch in range(num_epochs):
+    # Forward pass
+    amplitude_features = amplitude_mlp(amplitude_tensor)
+    phase_features = phase_mlp(phase_tensor)
+
+    # Compute losses
+    amplitude_loss = criterion(amplitude_features, ground_truth_amplitude)
+    phase_loss = criterion(phase_features, ground_truth_phase)
+
+    # Backpropagation for amplitude MLP
+    optimizer_amplitude.zero_grad()
+    amplitude_loss.backward()
+    optimizer_amplitude.step()
+
+    # Backpropagation for phase MLP
+    optimizer_phase.zero_grad()
+    phase_loss.backward()
+    optimizer_phase.step()
+
+    # Monitor progress
+    if (epoch+1) % 100 == 0:
+        print(f"Epoch: {epoch+1}, Amplitude Loss: {amplitude_loss.item()}, Phase Loss: {phase_loss.item()}")
+```
+
+## Training Configuration
+
+<Accordion title="Typical Training Parameters">
+  - **Learning Rate**: 0.001
+  - **Optimizer**: Adam
+  - **Loss Function**: MSELoss (Mean Squared Error)
+  - **Number of Epochs**: 1000
+  - **Input Size**: 9 (3×3 flattened CSI matrix)
+  - **Hidden Size**: 64
+  - **Output Size**: 32 (latent space dimension)
+</Accordion>
+
+## Implementation Notes
+
+- Two separate MLP instances are typically created: one for amplitude data and one for phase data
+- Each MLP maps CSI modality data to a shared latent space
+- The model uses MSE loss to ensure the learned features maintain similarity to ground truth representations
+- Input data should be flattened from 3×3 matrices to 9-dimensional vectors before feeding to the network
+
+## Source Reference
+
+Implemented in: `Modaility_Translation_Network.py:6-17`

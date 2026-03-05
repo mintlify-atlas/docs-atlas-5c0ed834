@@ -1,0 +1,511 @@
+---
+title: 'Model Inference'
+description: 'Learn how to use trained DensePose from WiFi models for prediction and evaluation'
+icon: 'wand-magic-sparkles'
+---
+
+## Overview
+
+After training your DensePose from WiFi model, you can use it to make predictions on new WiFi CSI data. This guide covers the inference process, evaluation metrics, and result interpretation.
+
+## Basic Inference Flow
+
+<Steps>
+  <Step title="Load preprocessed test data">
+    Use the same preprocessing pipeline as training:
+    ```python
+    from sklearn.model_selection import train_test_split
+    
+    # Load and preprocess data
+    data, label = load_data(data_dir)
+    
+    # Split into train and test
+    [data_train, data_test, label_train, label_test] = train_test_split(
+        data, label, test_size=0.1
+    )
+    ```
+  </Step>
+
+  <Step title="Make predictions">
+    Use the trained model to predict labels:
+    ```python
+    print('Testing...')
+    label_test_pred = model.predict(data_test)
+    ```
+  </Step>
+
+  <Step title="Post-process predictions">
+    Convert softmax outputs to class labels:
+    ```python
+    # Get class with highest probability
+    label_test_pred = np.argmax(label_test_pred, axis=-1) + 1
+    ```
+    
+    <Note>
+      Add 1 to convert from 0-indexed predictions to 1-indexed class labels used in the dataset.
+    </Note>
+  </Step>
+
+  <Step title="Evaluate results">
+    Calculate metrics and visualize performance:
+    ```python
+    # Compute confusion matrix
+    cm = confusion_matrix(label_test, label_test_pred)
+    
+    # Calculate accuracy
+    test_accuracy = np.sum(label_test == label_test_pred) / len(label_test)
+    print(f'Test Accuracy: {test_accuracy:.4f}')
+    ```
+  </Step>
+</Steps>
+
+## CNN Model Inference
+
+For the standard CNN model (from CNN_RNN.py:174-188):
+
+```python
+# Testing...
+print('Testing...')
+label_test_pred = model.predict(data_test)
+label_test_pred = np.argmax(label_test_pred, axis=-1) + 1
+
+# Confusion Matrix
+cm = confusion_matrix(label_test, label_test_pred)
+print(cm)
+cm = cm.astype('float') / cm.sum(axis=1)[:, np.newaxis]
+cm = np.around(cm, decimals=2)
+print(cm)
+
+# Accuracy
+test_accuracy = np.sum(label_test == label_test_pred) / (label_test.shape[0])
+print(test_accuracy)
+```
+
+### Output Format
+
+The model outputs a probability distribution over all motion classes:
+
+```python
+# Raw model output (softmax probabilities)
+output = model.predict(data_test[0:1])  # Single sample
+print(output)
+# [[0.02, 0.15, 0.68, 0.10, 0.03, 0.02]]  # Shape: [1, 6]
+
+# Predicted class
+predicted_class = np.argmax(output) + 1
+print(predicted_class)  # 3 (highest probability)
+```
+
+## Adversarial Model Inference
+
+The adversarial model has two outputs: label and domain predictions (from Adversarial.py:193-207):
+
+```python
+# Testing...
+print('Testing...')
+[label_test_pred, domain_test_pred] = model.predict(data_test)
+
+# Only use label predictions for evaluation
+label_test_pred = np.argmax(label_test_pred, axis=-1) + 1
+
+# Confusion Matrix
+cm = confusion_matrix(label_test, label_test_pred)
+print(cm)
+cm = cm.astype('float') / cm.sum(axis=1)[:, np.newaxis]
+cm = np.around(cm, decimals=2)
+print(cm)
+
+# Accuracy
+test_accuracy = np.sum(label_test == label_test_pred) / (label_test.shape[0])
+print(test_accuracy)
+```
+
+<Warning>
+  The adversarial model returns a tuple of `[label_predictions, domain_predictions]`. Use array destructuring to separate them.
+</Warning>
+
+## Loading Saved Models
+
+To use a previously trained model:
+
+```python
+from keras.models import load_model
+
+# Load the saved model
+model = load_model('path/to/saved/model.h5')
+
+# Make predictions
+predictions = model.predict(data_test)
+```
+
+For adversarial models with custom loss functions:
+
+```python
+def custom_loss_label():
+    def lossfn(y_true, y_pred):
+        myloss_batch = -1 * K.sum(y_true*K.log(y_pred+K.epsilon()),
+                                  axis=-1, keepdims=False)
+        myloss = K.mean(myloss_batch, axis=-1, keepdims=False)
+        return myloss
+    return lossfn
+
+def custom_loss_domain():
+    def lossfn(y_true, y_pred):
+        myloss_batch = -1 * K.sum(y_true*K.log(y_pred+K.epsilon()),
+                                  axis=-1, keepdims=False)
+        myloss = K.mean(myloss_batch, axis=-1, keepdims=False)
+        return myloss
+    return lossfn
+
+# Load model with custom objects
+model = load_model('adversarial_model.h5',
+                   custom_objects={
+                       'lossfn': custom_loss_label(),
+                       'lossfn': custom_loss_domain()
+                   })
+```
+
+## Evaluation Metrics
+
+### Confusion Matrix
+
+The confusion matrix shows predicted vs. actual labels:
+
+```python
+from sklearn.metrics import confusion_matrix
+
+cm = confusion_matrix(label_test, label_test_pred)
+print(cm)
+```
+
+**Example Output:**
+
+```text
+        Predicted
+         1   2   3   4   5   6
+Actual 1 [45  2  1  0  1  0]
+       2 [ 1 48  0  1  0  1]
+       3 [ 0  0 47  2  1  0]
+       4 [ 0  1  3 44  2  0]
+       5 [ 1  0  1  2 45  1]
+       6 [ 0  1  0  0  1 48]
+```
+
+### Normalized Confusion Matrix
+
+Normalize by row to see per-class accuracy:
+
+```python
+cm_normalized = cm.astype('float') / cm.sum(axis=1)[:, np.newaxis]
+cm_normalized = np.around(cm_normalized, decimals=2)
+print(cm_normalized)
+```
+
+**Example Output:**
+
+```text
+[[0.92 0.04 0.02 0.00 0.02 0.00]
+ [0.02 0.94 0.00 0.02 0.00 0.02]
+ [0.00 0.00 0.94 0.04 0.02 0.00]
+ [0.00 0.02 0.06 0.88 0.04 0.00]
+ [0.02 0.00 0.02 0.04 0.90 0.02]
+ [0.00 0.02 0.00 0.00 0.02 0.96]]
+```
+
+<Tip>
+  Diagonal values represent correct predictions for each class. Higher values indicate better per-class performance.
+</Tip>
+
+### Overall Accuracy
+
+```python
+test_accuracy = np.sum(label_test == label_test_pred) / len(label_test)
+print(f'Test Accuracy: {test_accuracy:.4f}')
+# Test Accuracy: 0.9367
+```
+
+### Additional Metrics
+
+Calculate precision, recall, and F1-score:
+
+```python
+from sklearn.metrics import classification_report
+
+print(classification_report(label_test, label_test_pred,
+                          target_names=['Motion 1', 'Motion 2', 'Motion 3',
+                                       'Motion 4', 'Motion 5', 'Motion 6']))
+```
+
+**Example Output:**
+
+```text
+              precision    recall  f1-score   support
+
+    Motion 1       0.96      0.92      0.94        49
+    Motion 2       0.92      0.94      0.93        51
+    Motion 3       0.90      0.94      0.92        50
+    Motion 4       0.90      0.88      0.89        50
+    Motion 5       0.90      0.90      0.90        50
+    Motion 6       0.96      0.96      0.96        50
+
+    accuracy                           0.93       300
+   macro avg       0.92      0.92      0.92       300
+weighted avg       0.93      0.93      0.93       300
+```
+
+## Batch Prediction
+
+For processing multiple samples efficiently:
+
+```python
+# Predict in batches
+batch_size = 32
+predictions = model.predict(data_test, batch_size=batch_size, verbose=1)
+
+# Convert to class labels
+predicted_labels = np.argmax(predictions, axis=-1) + 1
+
+# Get confidence scores
+confidence_scores = np.max(predictions, axis=-1)
+
+# Display results
+for i in range(len(predicted_labels)):
+    print(f'Sample {i}: Predicted={predicted_labels[i]}, '
+          f'Actual={label_test[i]}, '
+          f'Confidence={confidence_scores[i]:.3f}')
+```
+
+## Single Sample Prediction
+
+For real-time inference on individual samples:
+
+```python
+def predict_single_sample(model, sample_data):
+    """
+    Predict the motion class for a single WiFi CSI sample.
+    
+    Args:
+        model: Trained Keras model
+        sample_data: Preprocessed CSI data [T_MAX, 6, 121, 1]
+    
+    Returns:
+        predicted_class: Integer class label
+        confidence: Prediction confidence score
+    """
+    # Add batch dimension
+    sample_batch = np.expand_dims(sample_data, axis=0)  # [1, T_MAX, 6, 121, 1]
+    
+    # Make prediction
+    prediction = model.predict(sample_batch, verbose=0)
+    
+    # For adversarial model, extract label prediction
+    if isinstance(prediction, list):
+        prediction = prediction[0]
+    
+    # Get predicted class and confidence
+    predicted_class = np.argmax(prediction) + 1
+    confidence = np.max(prediction)
+    
+    return predicted_class, confidence
+
+# Example usage
+predicted_class, confidence = predict_single_sample(model, data_test[0])
+print(f'Predicted: Motion {predicted_class} (confidence: {confidence:.2%})')
+```
+
+## Confidence Thresholding
+
+Reject low-confidence predictions:
+
+```python
+confidence_threshold = 0.8
+
+predictions = model.predict(data_test)
+predicted_labels = np.argmax(predictions, axis=-1) + 1
+confidences = np.max(predictions, axis=-1)
+
+# Filter by confidence
+high_confidence_mask = confidences >= confidence_threshold
+high_confidence_predictions = predicted_labels[high_confidence_mask]
+high_confidence_labels = label_test[high_confidence_mask]
+
+print(f'High-confidence samples: {np.sum(high_confidence_mask)}/{len(label_test)}')
+print(f'High-confidence accuracy: '
+      f'{np.sum(high_confidence_predictions == high_confidence_labels) / len(high_confidence_predictions):.4f}')
+```
+
+<Note>
+  High-confidence predictions typically have higher accuracy, useful for applications requiring reliable outputs.
+</Note>
+
+## Error Analysis
+
+Analyze misclassified samples:
+
+```python
+# Find misclassified samples
+misclassified = label_test != label_test_pred
+misclassified_indices = np.where(misclassified)[0]
+
+print(f'Misclassified samples: {len(misclassified_indices)}')
+
+# Analyze each error
+for idx in misclassified_indices:
+    pred_probs = predictions[idx]
+    print(f'\nSample {idx}:')
+    print(f'  True label: {label_test[idx]}')
+    print(f'  Predicted: {label_test_pred[idx]}')
+    print(f'  Confidence: {np.max(pred_probs):.3f}')
+    print(f'  All probabilities: {pred_probs}')
+```
+
+## Visualization
+
+Visualize prediction results:
+
+```python
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# Plot confusion matrix
+plt.figure(figsize=(10, 8))
+sns.heatmap(cm_normalized, annot=True, fmt='.2f', cmap='Blues',
+            xticklabels=ALL_MOTION, yticklabels=ALL_MOTION)
+plt.xlabel('Predicted')
+plt.ylabel('Actual')
+plt.title('Normalized Confusion Matrix')
+plt.show()
+
+# Plot confidence distribution
+plt.figure(figsize=(10, 6))
+plt.hist(confidence_scores, bins=20, edgecolor='black')
+plt.xlabel('Confidence Score')
+plt.ylabel('Frequency')
+plt.title('Prediction Confidence Distribution')
+plt.show()
+```
+
+## Real-Time Inference Pipeline
+
+For deployment scenarios:
+
+```python
+class WiFiPosePredictor:
+    def __init__(self, model_path):
+        self.model = load_model(model_path)
+        self.T_MAX = self.model.input_shape[1]
+    
+    def preprocess(self, raw_csi_data):
+        """Preprocess raw CSI data for inference."""
+        # Normalize
+        data_norm = normalize_data(raw_csi_data)
+        
+        # Pad to T_MAX
+        if raw_csi_data.shape[2] < self.T_MAX:
+            data_pad = zero_padding([data_norm], self.T_MAX)[0]
+        else:
+            data_pad = data_norm[:, :, -self.T_MAX:]
+        
+        # Reshape
+        data_pad = np.swapaxes(np.swapaxes(data_pad, 0, 2), 1, 2)
+        data_pad = np.expand_dims(data_pad, axis=-1)
+        data_pad = np.expand_dims(data_pad, axis=0)
+        
+        return data_pad
+    
+    def predict(self, raw_csi_data):
+        """Make prediction on raw CSI data."""
+        # Preprocess
+        data = self.preprocess(raw_csi_data)
+        
+        # Predict
+        prediction = self.model.predict(data, verbose=0)
+        
+        # Handle adversarial model output
+        if isinstance(prediction, list):
+            prediction = prediction[0]
+        
+        # Extract result
+        predicted_class = np.argmax(prediction) + 1
+        confidence = np.max(prediction)
+        
+        return predicted_class, confidence
+
+# Usage
+predictor = WiFiPosePredictor('trained_model.h5')
+motion_class, confidence = predictor.predict(raw_csi_data)
+print(f'Detected motion: {motion_class} (confidence: {confidence:.2%})')
+```
+
+## Performance Optimization
+
+<CodeGroup>
+```python GPU Inference
+# Configure GPU for inference
+import tensorflow as tf
+
+config = tf.compat.v1.ConfigProto()
+config.gpu_options.allow_growth = True
+tf.compat.v1.keras.backend.set_session(tf.compat.v1.Session(config=config))
+
+# Make predictions
+predictions = model.predict(data_test)
+```
+
+```python TensorFlow Lite
+# Convert model to TFLite for faster inference
+converter = tf.lite.TFLiteConverter.from_keras_model(model)
+tflite_model = converter.convert()
+
+# Save and load
+with open('model.tflite', 'wb') as f:
+    f.write(tflite_model)
+
+interpreter = tf.lite.Interpreter(model_path='model.tflite')
+interpreter.allocate_tensors()
+```
+
+```python Batch Processing
+# Process large datasets in batches
+def batch_predict(model, data, batch_size=32):
+    predictions = []
+    for i in range(0, len(data), batch_size):
+        batch = data[i:i+batch_size]
+        pred = model.predict(batch, verbose=0)
+        predictions.append(pred)
+    return np.concatenate(predictions)
+```
+</CodeGroup>
+
+## Troubleshooting
+
+### Common Issues
+
+<AccordionGroup>
+  <Accordion title="Shape mismatch errors">
+    Ensure test data has the same shape as training data:
+    ```python
+    print(f'Expected shape: {model.input_shape}')
+    print(f'Actual shape: {data_test.shape}')
+    ```
+  </Accordion>
+
+  <Accordion title="Poor accuracy on test set">
+    - Verify preprocessing is identical to training
+    - Check for data leakage in train/test split
+    - Ensure model was fully trained
+    - Consider domain shift between train and test environments
+  </Accordion>
+
+  <Accordion title="Slow inference speed">
+    - Use batch prediction instead of single samples
+    - Enable GPU acceleration
+    - Consider model quantization
+    - Profile code to identify bottlenecks
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+- [Data Preprocessing](/usage/data-preprocessing) - Review data preparation steps
+- [Model Training](/usage/training) - Improve model performance

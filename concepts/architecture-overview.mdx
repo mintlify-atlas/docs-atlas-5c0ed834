@@ -1,0 +1,300 @@
+---
+title: Architecture Overview
+description: Understanding the DensePose from WiFi system architecture
+---
+
+# System Architecture
+
+The DensePose from WiFi system employs a sophisticated deep learning pipeline that transforms raw WiFi Channel State Information (CSI) into dense human pose UV coordinates. This page provides a comprehensive overview of the end-to-end architecture.
+
+## High-Level Pipeline
+
+The system follows a multi-stage processing pipeline:
+
+```mermaid
+graph LR
+    A[WiFi CSI Signal] --> B[Preprocessing]
+    B --> C[CNN Feature Extraction]
+    C --> D[RNN Temporal Processing]
+    D --> E[MLP Latent Space]
+    E --> F[Dense Pose Output]
+```
+
+<CardGroup cols={3}>
+  <Card title="Input" icon="wifi">
+    3×3 WiFi CSI (amplitude + phase)
+  </Card>
+  <Card title="Processing" icon="brain">
+    CNN-RNN-MLP hybrid architecture
+  </Card>
+  <Card title="Output" icon="person">
+    24-region UV pose coordinates
+  </Card>
+</CardGroup>
+
+## Data Flow Architecture
+
+### Stage 1: Signal Acquisition and Preprocessing
+
+Raw WiFi CSI data is captured from a 3×3 antenna array and preprocessed for neural network input.
+
+**Input Dimensions**: `[N, T_MAX, 6, 121, 1]`
+- `N`: Batch size
+- `T_MAX`: Time steps (temporal dimension)
+- `6`: Antenna pairs (spatial diversity)
+- `121`: Frequency bins (spectral information)
+- `1`: Channel dimension
+
+```python
+# From CNN_RNN.py:88-92
+# Zero-padding for variable-length sequences
+data = zero_padding(data, T_MAX)
+
+# Swap axes to match model input format
+data = np.swapaxes(np.swapaxes(data, 1, 3), 2, 3)  # [N,6,121,T_MAX]=>[N,T_MAX,6,121]
+data = np.expand_dims(data, axis=-1)                # [N,T_MAX,6,121]=>[N,T_MAX,6,121,1]
+```
+
+<Info>
+The system uses **zero-padding** to handle variable-length temporal sequences, ensuring consistent batch processing.
+</Info>
+
+### Stage 2: CNN Spatial Feature Extraction
+
+Convolutional layers extract spatial features from WiFi CSI data across antenna pairs and frequency bins.
+
+```python
+# From Adversarial.py:124-126
+x = TimeDistributed(Conv2D(16, kernel_size=(3,6), activation='relu', 
+                           data_format='channels_last', 
+                           input_shape=input_shape))(model_input)
+# (@,T_MAX,6,121,1) => (@,T_MAX,4,116,16)
+
+x = TimeDistributed(MaxPooling2D(pool_size=(2,2)))(x)
+# (@,T_MAX,4,116,16) => (@,T_MAX,2,58,16)
+```
+
+**Key Features**:
+- **TimeDistributed**: Applies CNN independently to each time step
+- **Conv2D**: Extracts spatial patterns across antenna-frequency space
+- **MaxPooling**: Reduces dimensionality while preserving important features
+
+<Accordion title="Why TimeDistributed?">
+The `TimeDistributed` wrapper applies the same CNN operation to each time step independently, preserving temporal structure while learning spatial patterns. This is crucial for maintaining temporal consistency across frames.
+</Accordion>
+
+### Stage 3: Dense Feature Processing
+
+Flattened spatial features are processed through dense layers to create compact representations.
+
+```python
+# From Adversarial.py:128-131
+x = TimeDistributed(Flatten())(x)
+# (@,T_MAX,2,58,16) => (@,T_MAX,2*58*16)
+
+x = TimeDistributed(Dense(128, activation='relu'))(x)
+# (@,T_MAX,2*58*16) => (@,T_MAX,128)
+
+x = TimeDistributed(Dropout(f_dropout_ratio))(x)
+x = TimeDistributed(Dense(64, activation='relu'))(x)
+# (@,T_MAX,128) => (@,T_MAX,64)
+```
+
+### Stage 4: RNN Temporal Processing
+
+Gated Recurrent Units (GRUs) process temporal sequences to capture motion dynamics.
+
+```python
+# From Adversarial.py:133-134
+x = GRU(n_gru_hidden_units, return_sequences=False)(x)
+# (@,T_MAX,64) => (@,64)
+x_feat = Dropout(f_dropout_ratio)(x)
+```
+
+<Note>
+**GRU vs LSTM**: The system uses GRU (Gated Recurrent Unit) instead of LSTM for computational efficiency while maintaining excellent temporal modeling capabilities.
+</Note>
+
+**Parameters**:
+- `n_gru_hidden_units = 64` (from `Adversarial.py:26`)
+- `return_sequences=False`: Only return final hidden state
+- Captures long-range temporal dependencies in human motion
+
+### Stage 5: Modality Translation Network
+
+Separate MLPs process amplitude and phase information to create CSI latent space representations.
+
+```python
+# From Modaility_Translation_Network.py:6-17
+class MLP(nn.Module):
+    def __init__(self, input_size, hidden_size, output_size):
+        super(MLP, self).__init__()
+        self.fc1 = nn.Linear(input_size, hidden_size)
+        self.relu = nn.ReLU()
+        self.fc2 = nn.Linear(hidden_size, output_size)
+
+    def forward(self, x):
+        x = self.fc1(x)
+        x = self.relu(x)
+        x = self.fc2(x)
+        return x
+```
+
+**Architecture Specifications**:
+- **Input Size**: 9 (3×3 antenna array flattened)
+- **Hidden Size**: 64 neurons
+- **Output Size**: 32 (CSI latent space dimensionality)
+- **Separate Networks**: Independent MLPs for amplitude and phase
+
+<CardGroup cols={2}>
+  <Card title="Amplitude MLP" icon="signal">
+    Processes amplitude CSI → 32-dim latent space
+  </Card>
+  <Card title="Phase MLP" icon="wave-sine">
+    Processes phase CSI → 32-dim latent space
+  </Card>
+</CardGroup>
+
+### Stage 6: Pose Prediction Head
+
+Final dense layers map the learned features to dense pose UV coordinates across 24 body regions.
+
+```python
+# From Adversarial.py:137-139
+x_1 = Dense(64, activation='relu')(x_feat)
+x_1 = Dense(32, activation='relu')(x_1)
+model_output_label = Dense(n_class, activation='softmax', 
+                           name='name_model_output_label')(x_1)
+```
+
+## Model Components
+
+### Main Architecture Variants
+
+The codebase implements multiple architecture variants for different use cases:
+
+<Accordion title="CNN-Only Architecture (CNN_RNN.py:104-113)">
+**Best for**: Static pose estimation with lower computational cost
+
+```python
+x = Conv3D(16, kernel_size=(5,3,6), activation='relu')(model_input)
+x = MaxPooling3D(pool_size=(2,2,2))(x)
+x = Flatten()(x)
+x = Dense(256, activation='relu')(x)
+x = Dropout(f_dropout_ratio)(x)
+x = Dense(128, activation='relu')(x)
+model_output = Dense(n_class, activation='softmax')(x)
+```
+
+**Features**:
+- 3D convolutions process spatial and temporal dimensions jointly
+- Simpler architecture, faster inference
+- Good for scenarios without complex temporal dynamics
+</Accordion>
+
+<Accordion title="CNN-RNN Architecture (Adversarial.py:124-139)">
+**Best for**: Dynamic pose estimation and motion tracking
+
+**Features**:
+- Separates spatial and temporal processing
+- Better temporal modeling with GRU
+- Handles variable-length sequences
+- Recommended for production use
+</Accordion>
+
+<Accordion title="Adversarial Architecture (Adversarial.py:120-154)">
+**Best for**: Domain adaptation and multi-environment deployment
+
+```python
+# Dual output heads
+model_output_label = Dense(n_class, activation='softmax', 
+                           name='name_model_output_label')(x_1)
+model_output_domain = Dense(n_domain, activation='softmax', 
+                            name='name_model_output_domain')(x_2)
+```
+
+**Features**:
+- Adversarial training for domain adaptation
+- Generalizes across different room layouts and antenna placements
+- Uses gradient reversal (negative loss weight) for domain confusion
+- Essential for real-world deployment
+</Accordion>
+
+## Training Strategy
+
+### Loss Functions
+
+The system uses custom loss functions for different training objectives:
+
+```python
+# From Adversarial.py:106-118
+def custom_loss_label():
+    def lossfn(y_true, y_pred):
+        myloss_batch = -1 * K.sum(y_true*K.log(y_pred+K.epsilon()), 
+                                   axis=-1, keepdims=False)
+        myloss = K.mean(myloss_batch, axis=-1, keepdims=False)
+        return myloss
+    return lossfn
+```
+
+### Multi-Task Learning
+
+For adversarial training, the model learns two tasks simultaneously:
+
+1. **Pose Estimation**: Predict accurate dense pose
+2. **Domain Confusion**: Fail to predict the environment/location
+
+```python
+# From Adversarial.py:148-152
+model.compile(
+    optimizer=keras.optimizers.RMSprop(lr=f_learning_rate),
+    loss = {'name_model_output_label': custom_loss_label(), 
+            'name_model_output_domain': custom_loss_domain()},
+    loss_weights={'name_model_output_label': 1, 
+                  'name_model_output_domain': -1*loss_weight_domain},
+    metrics={'name_model_output_label': 'accuracy', 
+             'name_model_output_domain': 'accuracy'}
+)
+```
+
+<Info>
+The **negative loss weight** for domain prediction encourages the feature extractor to learn domain-invariant representations, improving generalization.
+</Info>
+
+## Hyperparameters
+
+Key training hyperparameters from the implementation:
+
+| Parameter | Value | Purpose |
+|-----------|-------|--------|
+| `n_epochs` | 100-200 | Training iterations |
+| `n_batch_size` | 32 | Batch size |
+| `f_learning_rate` | 0.001 | Adam/RMSprop learning rate |
+| `f_dropout_ratio` | 0.5 | Dropout for regularization |
+| `n_gru_hidden_units` | 64 | GRU hidden state size |
+| `hidden_size` | 64 | MLP hidden layer size |
+| `output_size` | 32 | CSI latent space dimension |
+
+## Performance Considerations
+
+<CardGroup cols={2}>
+  <Card title="Computational Efficiency" icon="gauge-high">
+    TimeDistributed layers enable efficient batch processing of temporal sequences
+  </Card>
+  <Card title="Memory Management" icon="memory">
+    Zero-padding strategy handles variable-length inputs without dynamic shapes
+  </Card>
+  <Card title="Generalization" icon="globe">
+    Adversarial training ensures robust performance across environments
+  </Card>
+  <Card title="Real-Time Capability" icon="clock">
+    Optimized architecture enables near real-time pose estimation
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+Explore related concepts:
+
+- [WiFi Sensing](/concepts/wifi-sensing) - Understand the input signal characteristics
+- [Modality Translation](/concepts/modality-translation) - Learn how WiFi maps to dense pose UV coordinates

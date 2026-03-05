@@ -1,0 +1,304 @@
+---
+title: 'How It Works'
+description: 'Understanding the technical approach behind DensePose estimation from WiFi signals'
+---
+
+## Overview
+
+DensePose from WiFi revolutionizes human pose estimation by using WiFi signals instead of cameras. The system maps the phase and amplitude of WiFi signals to UV coordinates within 24 human body regions, achieving performance comparable to image-based approaches while preserving privacy.
+
+<CardGroup cols={2}>
+  <Card title="Input" icon="wifi">
+    WiFi CSI (Channel State Information) - phase and amplitude data from 3x3 antenna arrays
+  </Card>
+  <Card title="Output" icon="user">
+    Dense pose correspondence across 24 human body regions with UV coordinates
+  </Card>
+</CardGroup>
+
+## Technical Pipeline
+
+The system processes WiFi signals through multiple stages to generate dense pose estimations:
+
+<Steps>
+  <Step title="WiFi Signal Acquisition">
+    Capture Channel State Information (CSI) including amplitude and phase data from WiFi antennas. The system uses a 3x3 antenna configuration, processing signals as 1D sensors.
+  </Step>
+  
+  <Step title="Signal Preprocessing">
+    Normalize and prepare the raw WiFi data for neural network processing:
+    - Extract doppler spectrum from CSI data (6×121×T dimensions)
+    - Apply normalization to handle varying signal strengths
+    - Perform zero-padding for consistent temporal dimensions
+  </Step>
+  
+  <Step title="Modality Translation">
+    Map WiFi signals to a latent feature space that bridges the gap between WiFi CSI and visual dense pose coordinates.
+  </Step>
+  
+  <Step title="Dense Pose Prediction">
+    Generate UV coordinate mappings for 24 human body regions using deep learning architectures.
+  </Step>
+</Steps>
+
+## Modality Translation Network
+
+The core innovation is translating WiFi Channel State Information into visual pose coordinates. This modality translation bridges two fundamentally different data domains.
+
+### WiFi CSI Features
+
+The system processes two key components from WiFi signals:
+
+<CardGroup cols={2}>
+  <Card title="Amplitude" icon="signal">
+    Signal strength information captured through Multi-Layer Perceptron (MLP) with input size 9 (3×3 flattened), hidden layer of 64 units, and output to 32-dimensional latent space
+  </Card>
+  <Card title="Phase" icon="wave-square">
+    Signal phase information processed through a separate MLP with identical architecture to capture complementary temporal features
+  </Card>
+</CardGroup>
+
+### Architecture
+
+The modality translation uses parallel MLPs to extract features from both amplitude and phase:
+
+```python
+# MLP Architecture from Modaility_Translation_Network.py
+class MLP(nn.Module):
+    def __init__(self, input_size, hidden_size, output_size):
+        super(MLP, self).__init__()
+        self.fc1 = nn.Linear(input_size, hidden_size)
+        self.relu = nn.ReLU()
+        self.fc2 = nn.Linear(hidden_size, output_size)
+
+    def forward(self, x):
+        x = self.fc1(x)
+        x = self.relu(x)
+        x = self.fc2(x)
+        return x
+
+# Configuration
+input_size = 9        # (3 x 3) flattened antenna array
+hidden_size = 64      # Hidden layer dimension
+output_size = 32      # Latent space size
+```
+
+Both amplitude and phase features are mapped to a shared 32-dimensional latent space where cross-modal learning occurs.
+
+## Deep Learning Architectures
+
+The system employs multiple neural network architectures optimized for WiFi-based human pose estimation:
+
+### CNN Architecture
+
+3D Convolutional Neural Networks process the spatiotemporal WiFi data:
+
+```python
+# From Deep Learning/CNN_RNN.py
+# Input shape: (T_MAX, 6, 121, 1)
+# - T_MAX: temporal dimension (time steps)
+# - 6: number of antenna pairs
+# - 121: frequency bins (doppler spectrum)
+# - 1: single channel
+
+x = Conv3D(16, kernel_size=(5,3,6), activation='relu')(model_input)
+x = MaxPooling3D(pool_size=(2,2,2))(x)
+x = Flatten()(x)
+x = Dense(256, activation='relu')(x)
+x = Dropout(0.5)(x)
+x = Dense(128, activation='relu')(x)
+x = Dropout(0.5)(x)
+```
+
+<Info>
+The 3D convolution with kernel size (5,3,6) processes temporal patterns across time, spatial patterns across antennas, and frequency patterns across the doppler spectrum simultaneously.
+</Info>
+
+### CNN+RNN Architecture
+
+For enhanced temporal modeling, the system can use CNN for spatial feature extraction combined with GRU for temporal sequence learning:
+
+```python
+# From Deep Learning/CNN_RNN.py (CNN+RNN variant)
+# TimeDistributed CNN processes each timestep independently
+x = TimeDistributed(Conv2D(16, kernel_size=(3,6), activation='relu'))(model_input)
+x = TimeDistributed(MaxPooling2D(pool_size=(2,2)))(x)
+x = TimeDistributed(Flatten())(x)
+x = TimeDistributed(Dense(128, activation='relu'))(x)
+x = TimeDistributed(Dense(64, activation='relu'))(x)
+
+# GRU processes temporal sequence
+x = GRU(64, return_sequences=False)(x)
+```
+
+Key parameters:
+- **GRU hidden units**: 64
+- **Dropout ratio**: 0.5 (prevents overfitting)
+- **Batch size**: 32
+- **Learning rate**: 0.001
+
+<Note>
+The GRU (Gated Recurrent Unit) with 64 hidden units captures long-term temporal dependencies in human motion, essential for predicting coherent pose sequences.
+</Note>
+
+### Adversarial Domain Adaptation
+
+The adversarial architecture makes the system robust across different environments and locations:
+
+```python
+# From Deep Learning/Adversarial.py
+# Feature extractor (shared backbone)
+x = TimeDistributed(Conv2D(16, kernel_size=(3,6), activation='relu'))(model_input)
+x = TimeDistributed(MaxPooling2D(pool_size=(2,2)))(x)
+x = TimeDistributed(Flatten())(x)
+x = TimeDistributed(Dense(128, activation='relu'))(x)
+x = TimeDistributed(Dense(64, activation='relu'))(x)
+x = GRU(64, return_sequences=False)(x)
+x_feat = Dropout(0.5)(x)
+
+# Label prediction branch
+x_1 = Dense(64, activation='relu')(x_feat)
+x_1 = Dense(32, activation='relu')(x_1)
+model_output_label = Dense(n_class, activation='softmax')(x_1)
+
+# Domain prediction branch (adversarial)
+x_2 = Dense(64, activation='relu')(x_feat)
+x_2 = Dense(32, activation='relu')(x_2)
+model_output_domain = Dense(n_domain, activation='softmax')(x_2)
+```
+
+The adversarial training uses dual objectives:
+- **Label prediction**: Correctly classify poses
+- **Domain confusion**: Make features domain-invariant (with negative loss weight: -1)
+
+<Warning>
+The domain classifier uses a negative loss weight (-1) to create adversarial training. During backpropagation, this encourages the feature extractor to learn representations that confuse the domain classifier, making the model robust across different locations.
+</Warning>
+
+## Data Processing Pipeline
+
+### Input Data Format
+
+WiFi CSI data is structured as doppler spectrum with dimensions:
+
+- **6**: Antenna pairs (from 3×3 array)
+- **121**: Frequency bins
+- **T**: Variable time steps
+
+### Preprocessing Steps
+
+<Steps>
+  <Step title="Normalization">
+    Apply min-max normalization across spatial and frequency dimensions to handle varying signal strengths
+  </Step>
+  
+  <Step title="Downsampling">
+    Temporal downsampling (factor of 10) to reduce computational cost: `data_1[:,:,0::10]`
+  </Step>
+  
+  <Step title="Zero Padding">
+    Pad sequences to maximum length (T_MAX) for batch processing
+  </Step>
+  
+  <Step title="Reshape">
+    Transform from [N, 6, 121, T_MAX] to [N, T_MAX, 6, 121, 1] for temporal convolution
+  </Step>
+</Steps>
+
+```python
+# From Deep Learning/CNN_RNN.py
+def normalize_data(data_1):
+    # Normalize across spatial and frequency dimensions
+    data_1_max = np.amax(data_1, (0,1), keepdims=True)
+    data_1_min = np.amin(data_1, (0,1), keepdims=True)
+    data_1_max_rep = np.tile(data_1_max, (data_1.shape[0], data_1.shape[1], 1))
+    data_1_min_rep = np.tile(data_1_min, (data_1.shape[0], data_1.shape[1], 1))
+    data_1_norm = (data_1 - data_1_min_rep) / (data_1_max_rep - data_1_min_rep)
+    return data_1_norm
+```
+
+## 24 Human Body Regions
+
+The system predicts dense pose correspondence across 24 anatomical regions, following the DensePose-COCO standard:
+
+<CardGroup cols={3}>
+  <Card title="Torso" icon="shirt">
+    Front/back torso regions
+  </Card>
+  <Card title="Head" icon="head-side">
+    Face and skull regions
+  </Card>
+  <Card title="Arms" icon="arms">
+    Upper arms, forearms, and hands (left/right)
+  </Card>
+  <Card title="Legs" icon="person-walking">
+    Thighs, calves, and feet (left/right)
+  </Card>
+  <Card title="Hands & Feet" icon="hand">
+    Detailed extremity regions
+  </Card>
+  <Card title="UV Coordinates" icon="grid">
+    Per-region UV mappings for surface correspondence
+  </Card>
+</CardGroup>
+
+For each body region, the system predicts UV coordinates that map points on the 3D body surface, enabling:
+- Per-pixel body part segmentation
+- Surface correspondence tracking
+- Dense pose transfer applications
+
+## Advantages Over Camera-Based Methods
+
+<CardGroup cols={2}>
+  <Card title="Privacy Preservation" icon="shield">
+    WiFi signals cannot capture identifiable visual information, protecting user privacy in sensitive environments
+  </Card>
+  
+  <Card title="Occlusion Robustness" icon="eye-slash">
+    WiFi signals penetrate obstacles and clothing, working in conditions where cameras fail
+  </Card>
+  
+  <Card title="Lighting Independence" icon="lightbulb">
+    Operates effectively in complete darkness or varying lighting conditions
+  </Card>
+  
+  <Card title="Low Cost" icon="dollar-sign">
+    Uses commodity WiFi hardware - no specialized cameras, LiDAR, or radar required
+  </Card>
+  
+  <Card title="Low Power" icon="battery-full">
+    Passive sensing with minimal power consumption compared to active radar/LiDAR systems
+  </Card>
+  
+  <Card title="Multi-Person Support" icon="users">
+    Capable of estimating dense pose for multiple subjects simultaneously
+  </Card>
+</CardGroup>
+
+## Training Configuration
+
+The system is trained with the following hyperparameters:
+
+| Parameter | Value | Purpose |
+|-----------|-------|---------|
+| Epochs | 100-200 | Training iterations |
+| Batch Size | 32 | Samples per gradient update |
+| Learning Rate | 0.001 | RMSprop optimizer step size |
+| Dropout Ratio | 0.5 | Regularization to prevent overfitting |
+| GRU Hidden Units | 64 | Temporal feature dimension |
+| Test Split | 10% | Validation data fraction |
+
+<Tip>
+The adversarial training variant uses domain weight = 1 for the negative loss, effectively learning location-invariant features that generalize across different environments.
+</Tip>
+
+## Performance Characteristics
+
+The deep neural network achieves:
+
+- **Dense pose estimation**: Full body surface correspondence with UV coordinates
+- **Multi-subject capability**: Simultaneous tracking of multiple people
+- **Real-time potential**: Efficient inference with optimized CNN+GRU architecture
+- **Domain robustness**: Adversarial training enables cross-location generalization
+
+The approach demonstrates that WiFi-based sensing can achieve comparable performance to image-based methods for dense human pose estimation, opening new possibilities for privacy-preserving human sensing applications.

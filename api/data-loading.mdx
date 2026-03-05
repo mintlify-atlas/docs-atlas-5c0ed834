@@ -1,0 +1,128 @@
+---
+title: 'load_data'
+description: 'Load and preprocess DensePose from WiFi data from directory'
+icon: 'folder-open'
+---
+
+## Overview
+
+The `load_data` function loads WiFi CSI doppler spectrum data from MATLAB files, applies preprocessing steps including normalization and zero-padding, and returns formatted arrays ready for model training.
+
+## Function Signature
+
+```python
+def load_data(path_to_data)
+```
+
+## Parameters
+
+<ParamField path="path_to_data" type="string" required>
+  Path to the directory containing MATLAB data files (.mat format). The function walks through all subdirectories to find data files with doppler spectrum information.
+</ParamField>
+
+## Return Values
+
+The function returns a tuple of three arrays (or two arrays in the basic version):
+
+<ResponseField name="data" type="ndarray">
+  Processed WiFi CSI data with shape `[N, T_MAX, 6, 121, 1]` where:
+  - `N`: Number of samples
+  - `T_MAX`: Maximum time steps (automatically determined from data)
+  - `6`: Number of WiFi antennas
+  - `121`: Number of frequency bins
+  - `1`: Channel dimension for CNN input
+</ResponseField>
+
+<ResponseField name="label" type="ndarray">
+  Activity labels with shape `[N,]` containing integer labels for each sample (e.g., 1-6 for different motions).
+</ResponseField>
+
+<ResponseField name="domain" type="ndarray">
+  Domain labels with shape `[N,]` containing location identifiers for each sample. Only returned in the adversarial training version.
+</ResponseField>
+
+## Processing Pipeline
+
+The function performs the following steps:
+
+1. **File Loading**: Walks through the data directory and loads `doppler_spectrum` from MATLAB files
+2. **Metadata Extraction**: Parses filename to extract label, location, orientation, and repetition information
+3. **Downsampling**: Reduces temporal resolution by factor of 10 (`data_1[:,:,0::10]`)
+4. **Motion Filtering**: Selects only specified motion types from `ALL_MOTION` list
+5. **Normalization**: Applies min-max normalization using `normalize_data()`
+6. **Zero-Padding**: Pads all samples to maximum time length `T_MAX`
+7. **Axis Swapping**: Converts from `[N,6,121,T_MAX]` to `[N,T_MAX,6,121,1]` format
+
+## Usage Examples
+
+### Basic Usage (CNN/RNN)
+
+```python
+from Deep_Learning.CNN_RNN import load_data
+
+# Load data from directory
+data_dir = '/path/to/DFS/data/'
+data, label = load_data(data_dir)
+
+print(f'Loaded {label.shape[0]} samples')
+print(f'Data shape: {data.shape}')
+print(f'Label shape: {label.shape}')
+```
+
+### Adversarial Training Usage
+
+```python
+from Deep_Learning.Adversarial import load_data
+
+# Load data with domain labels
+data_dir = '/srv/node/NAS/NAS/zhangyi/TutorialData/DFS/20181130/'
+data, label, domain = load_data(data_dir)
+
+print(f'Loaded {label.shape[0]} samples')
+print(f'Data shape: {data.shape}')
+print(f'Label shape: {label.shape}')
+print(f'Domain shape: {domain.shape}')
+```
+
+### With Train-Test Split
+
+```python
+from sklearn.model_selection import train_test_split
+
+# Load and split data
+data, label = load_data(data_dir)
+[data_train, data_test, label_train, label_test] = train_test_split(
+    data, label, test_size=0.1
+)
+
+print(f'Train samples: {label_train.shape[0]}')
+print(f'Test samples: {label_test.shape[0]}')
+```
+
+## File Format Requirements
+
+<Note>
+The function expects MATLAB files (.mat) with the following:
+- A `doppler_spectrum` variable with shape `[6, 121, T]`
+- Filenames in the format: `*-{label}-{location}-{orientation}-{repetition}*.mat`
+
+Example filename: `sample-1-2-3-4.mat` where:
+- Label: 1 (motion type)
+- Location: 2
+- Orientation: 3
+- Repetition: 4
+</Note>
+
+## Global Variables
+
+The function modifies the global variable `T_MAX` to store the maximum time length found across all samples.
+
+## Error Handling
+
+Files that cannot be loaded or parsed are silently skipped using exception handling. This allows the function to continue processing valid files even if some files are corrupted or incorrectly formatted.
+
+## See Also
+
+- [normalize_data](/api/normalization) - Normalization function used internally
+- [zero_padding](/api/preprocessing#zero-padding) - Padding function used internally
+- [onehot_encoding](/api/preprocessing#onehot-encoding) - For encoding labels after loading

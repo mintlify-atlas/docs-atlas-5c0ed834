@@ -1,0 +1,320 @@
+---
+title: 'Research Paper'
+description: 'DensePose from WiFi: Using WiFi signals for dense human pose estimation'
+icon: 'file-lines'
+---
+
+## Abstract
+
+Advances in computer vision and machine learning techniques have led to significant development in 2D and 3D human pose estimation from RGB cameras, LiDAR, and radars. However, human pose estimation from images is adversely affected by occlusion and lighting, which are common in many scenarios of interest. Radar and LiDAR technologies, on the other hand, need specialized hardware that is expensive and power-intensive. Furthermore, placing these sensors in non-public areas raises significant privacy concerns.
+
+To address these limitations, recent research has explored the use of WiFi antennas (1D sensors) for body segmentation and key-point body detection. This paper further expands on the use of the WiFi signal in combination with deep learning architectures, commonly used in computer vision, to estimate dense human pose correspondence. We developed a deep neural network that maps the phase and amplitude of WiFi signals to UV coordinates within 24 human regions. The results of the study reveal that our model can estimate the dense pose of multiple subjects, with comparable performance to image-based approaches, by utilizing WiFi signals as the only input. This paves the way for low-cost, broadly accessible, and privacy-preserving algorithms for human sensing.
+
+## Research Context
+
+This research sits at the intersection of multiple disciplines:
+
+<CardGroup cols={2}>
+  <Card title="Computer Vision" icon="eye">
+    Adapts dense pose estimation techniques from RGB images to radio frequency signals
+  </Card>
+  <Card title="Wireless Sensing" icon="wifi">
+    Leverages WiFi Channel State Information (CSI) for human activity recognition
+  </Card>
+  <Card title="Deep Learning" icon="brain">
+    Applies CNN and RNN architectures to learn complex signal-to-pose mappings
+  </Card>
+  <Card title="Privacy Technology" icon="user-shield">
+    Develops sensing systems that preserve privacy while enabling useful applications
+  </Card>
+</CardGroup>
+
+## Key Contributions
+
+The research makes several significant contributions to the field:
+
+### 1. Dense Pose from WiFi
+
+<Info>
+  This is the first work to estimate **dense human pose correspondence** (UV coordinates in 24 body regions) using WiFi signals alone, going beyond previous work on body segmentation and keypoint detection.
+</Info>
+
+### 2. Multi-Subject Detection
+
+The system can detect and estimate dense pose for multiple subjects simultaneously without requiring:
+- Separate person detection modules
+- Explicit tracking systems
+- Person-specific model training
+
+This capability is demonstrated through the model architecture and evaluation approach described in:
+- `Deep Learning/CNN_RNN.py` - CNN-based multi-class classification
+- `Deep Learning/Adversarial.py` - CNN-RNN with domain adaptation
+
+### 3. Domain Adaptation for Generalization
+
+Introduces an adversarial domain adaptation strategy that learns location-invariant features:
+
+```python
+# Adversarial loss weights encourage domain-invariant features
+loss_weights={'name_model_output_label':1, 
+              'name_model_output_domain':-1*loss_weight_domain}
+```
+
+Reference: `Deep Learning/Adversarial.py:150`
+
+This enables the model to generalize across different environments and spatial configurations.
+
+### 4. Computer Vision Architectures for RF Signals
+
+Demonstrates that deep learning architectures commonly used in computer vision (3D CNNs, RNNs) can be effectively adapted for WiFi signal processing:
+
+<Accordion title="Modality Translation Network">
+  Maps WiFi amplitude and phase to a shared latent space using separate MLPs:
+  - Input: 3x3 CSI matrix (flattened to 9 dimensions)
+  - Hidden layer: 64 units
+  - Latent space: 32 dimensions
+  
+  Reference: `Modaility_Translation_Network.py`
+</Accordion>
+
+<Accordion title="CNN for Spatiotemporal Features">
+  3D convolutional layers process the spatial (antenna, frequency) and temporal dimensions of WiFi data:
+  - Kernel: (5, 3, 6)
+  - 16 filters
+  - Max pooling: (2, 2, 2)
+  
+  Reference: `Deep Learning/CNN_RNN.py:104-106`
+</Accordion>
+
+<Accordion title="RNN for Temporal Dynamics">
+  GRU layers model the temporal evolution of WiFi signals during human motion:
+  - 64 hidden units
+  - Processes sequences of CNN features
+  - Captures motion dynamics over time
+  
+  Reference: `Deep Learning/Adversarial.py:133`
+</Accordion>
+
+### 5. Comparable Performance to Image-Based Methods
+
+<Card title="Performance Parity" icon="chart-line">
+  The research demonstrates that WiFi-based dense pose estimation achieves performance comparable to image-based approaches while offering significant advantages in privacy, cost, and robustness to environmental conditions.
+</Card>
+
+## Applications
+
+The technology enables numerous practical applications:
+
+### Smart Home Applications
+
+<CardGroup cols={2}>
+  <Card title="Elderly Care" icon="person-cane">
+    Monitor daily activities and detect falls without intrusive cameras
+  </Card>
+  <Card title="Fitness Tracking" icon="dumbbell">
+    Track exercise form and count repetitions in home workout environments
+  </Card>
+  <Card title="Sleep Monitoring" icon="bed">
+    Analyze sleep positions and movements without wearables
+  </Card>
+  <Card title="Occupancy Detection" icon="house-user">
+    Understand home usage patterns for energy management and automation
+  </Card>
+</CardGroup>
+
+### Healthcare & Wellness
+
+<Accordion title="Remote Patient Monitoring">
+  - Track patient mobility and activity levels
+  - Detect abnormal movement patterns that may indicate health issues
+  - Monitor rehabilitation exercise compliance
+  - All without requiring cameras or wearable sensors
+</Accordion>
+
+<Accordion title="Gait Analysis">
+  - Assess walking patterns for neurological or orthopedic conditions
+  - Track recovery progress after surgery or injury
+  - Early detection of mobility decline in elderly populations
+</Accordion>
+
+### Security & Safety
+
+<CardGroup cols={2}>
+  <Card title="Fall Detection" icon="person-falling">
+    Detect falls in real-time and alert caregivers or emergency services
+  </Card>
+  <Card title="Intrusion Detection" icon="shield-exclamation">
+    Detect unauthorized persons without privacy concerns of camera surveillance
+  </Card>
+  <Card title="Workplace Safety" icon="hard-hat">
+    Monitor worker posture and movements to prevent ergonomic injuries
+  </Card>
+  <Card title="Emergency Response" icon="truck-medical">
+    Locate and assess people through walls during search and rescue
+  </Card>
+</CardGroup>
+
+### Human-Computer Interaction
+
+- **Gesture Recognition**: Natural interaction without line-of-sight requirements
+- **Activity-Aware Systems**: Adapt home/office environment based on occupant activities
+- **Accessibility**: Enable interaction for users with visual impairments or mobility limitations
+
+## Technical Innovation
+
+### WiFi Signal Processing
+
+The system processes WiFi Channel State Information (CSI) capturing:
+
+- **Amplitude**: Signal strength variations caused by human movement
+- **Phase**: Phase shifts from multipath interference due to human body
+- **Temporal Evolution**: How signals change over time as motion occurs
+- **Spatial Characteristics**: Differences across multiple antenna pairs
+
+<Info>
+  WiFi signals are processed as doppler spectrum with shape `[6, 121, T]` representing 6 antennas, 121 frequency bins, and T time steps.
+</Info>
+
+### Data Preprocessing Pipeline
+
+The research implements a robust preprocessing pipeline:
+
+1. **Downsampling**: Reduces computational complexity (factor of 10)
+2. **Normalization**: Min-max normalization per sample
+3. **Zero Padding**: Ensures uniform sequence length
+4. **Tensor Reshaping**: Converts to format suitable for temporal processing
+
+Reference: `Deep Learning/CNN_RNN.py:28-98`
+
+### Training Strategy
+
+The models are trained with careful hyperparameter selection:
+
+| Parameter | Value | Purpose |
+|-----------|-------|----------|
+| Learning Rate | 0.001 | RMSprop optimizer |
+| Batch Size | 32 | Balance between gradient quality and memory |
+| Dropout | 0.5 | Prevent overfitting |
+| Epochs | 100-200 | Sufficient for convergence |
+| Test Split | 10% | Holdout evaluation set |
+
+References: `Deep Learning/CNN_RNN.py:16-26`, `Deep Learning/Adversarial.py:16-28`
+
+## Limitations & Challenges
+
+The research also acknowledges several limitations that present opportunities for future work:
+
+### Technical Limitations
+
+<Accordion title="Spatial Resolution">
+  WiFi wavelengths (∼12 cm at 2.4 GHz) limit the spatial resolution compared to cameras. Fine-grained pose details may be more challenging to capture.
+</Accordion>
+
+<Accordion title="Dense Subject Scenarios">
+  Performance with many subjects in close proximity requires further investigation. Signal interference and overlapping may pose challenges.
+</Accordion>
+
+<Accordion title="Real-Time Processing">
+  Computational requirements for real-time inference need optimization, particularly for the CNN-RNN architecture with domain adaptation.
+</Accordion>
+
+<Accordion title="Hardware Requirements">
+  While standard WiFi equipment is used, access to CSI data may require modified firmware or specialized WiFi cards in some cases.
+</Accordion>
+
+### Deployment Challenges
+
+- **Environment Calibration**: New environments may require some adaptation data
+- **WiFi Infrastructure**: Requires adequate WiFi coverage in the sensing area
+- **Interference**: Other WiFi traffic or RF interference may impact signal quality
+- **Standardization**: CSI extraction methods vary across WiFi chipsets
+
+## Future Work
+
+Several promising directions for future research:
+
+### Enhanced Architectures
+
+<CardGroup cols={2}>
+  <Card title="Transformer Models" icon="microchip">
+    Apply attention mechanisms to better capture long-range temporal dependencies
+  </Card>
+  <Card title="Graph Neural Networks" icon="project-diagram">
+    Model body part relationships and kinematic constraints explicitly
+  </Card>
+  <Card title="Multi-Modal Fusion" icon="layer-group">
+    Combine WiFi with other sensors for improved robustness
+  </Card>
+  <Card title="Self-Supervised Learning" icon="graduation-cap">
+    Reduce labeling requirements through unsupervised pretraining
+  </Card>
+</CardGroup>
+
+### Application-Specific Adaptations
+
+- **Activity Recognition**: Fine-tune for specific activities (exercise, daily living, etc.)
+- **Person Identification**: Explore WiFi-based person recognition capabilities
+- **Real-Time Systems**: Optimize for low-latency applications (fall detection, interaction)
+- **Edge Deployment**: Develop efficient models for on-device processing
+
+### Robustness & Generalization
+
+- **Cross-Environment Transfer**: Improve generalization to completely new environments
+- **Adversarial Robustness**: Ensure system reliability against intentional interference
+- **Multi-Frequency**: Explore 5 GHz and WiFi 6/6E for improved resolution
+- **Larger-Scale Datasets**: Collect more diverse data across environments and subjects
+
+## Repository & Resources
+
+<CardGroup cols={2}>
+  <Card title="GitHub Repository" icon="github" href="https://github.com/superstar1225/DensePose_from_WiFi">
+    Access the source code, models, and documentation
+  </Card>
+  <Card title="Research Paper" icon="file-pdf">
+    Full paper available in the repository: `DensePose From WiFi.pdf`
+  </Card>
+</CardGroup>
+
+### Code Structure
+
+The repository includes:
+
+- **`Modaility_Translation_Network.py`**: MLP-based modality translation from WiFi CSI to latent space
+- **`Deep Learning/CNN_RNN.py`**: CNN-based pose classification model
+- **`Deep Learning/Adversarial.py`**: CNN-RNN with adversarial domain adaptation
+- **`README.md`**: Installation instructions and project overview
+
+## Installation
+
+To set up the research code:
+
+```bash
+git clone https://github.com/superstar1225/DensePose_from_WiFi.git
+cd ./DensePose_from_WiFi/
+
+# Create conda environment
+conda create -y -n densepose_wifi python=3.8
+conda activate densepose_wifi
+
+# Install dependencies
+conda install -y pytorch>=1.6.0 torchvision cudatoolkit>=9.2 -c pytorch
+```
+
+Reference: `README.md` in source repository
+
+## Citation
+
+If you use this work in your research, please cite the paper accordingly.
+
+---
+
+## Explore More
+
+<CardGroup cols={2}>
+  <Card title="Methodology" icon="flask" href="/research/methodology">
+    Learn about the experimental design and approach
+  </Card>
+  <Card title="Results" icon="chart-bar" href="/research/results">
+    Explore the evaluation metrics and performance analysis
+  </Card>
+</CardGroup>

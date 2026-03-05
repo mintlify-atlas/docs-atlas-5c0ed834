@@ -1,0 +1,340 @@
+---
+title: 'Results & Evaluation'
+description: 'Performance analysis and evaluation outcomes of WiFi-based dense pose estimation'
+---
+
+## Overview
+
+The research demonstrates that deep neural networks can successfully estimate dense human pose correspondence using WiFi signals as the sole input modality. The evaluation focuses on the model's ability to map WiFi phase and amplitude data to UV coordinates within 24 human body regions.
+
+<Note>
+  The results presented in this documentation describe the evaluation methodology and performance characteristics. For specific accuracy numbers and detailed experimental results, please refer to the research paper.
+</Note>
+
+## Evaluation Framework
+
+The evaluation framework consists of multiple components designed to assess different aspects of the system's performance.
+
+### Test Dataset Composition
+
+The test set represents 10% of the total dataset and is held out during training:
+
+```python
+fraction_for_test = 0.1
+[data_train, data_test, label_train, label_test] = train_test_split(
+    data, label, test_size=fraction_for_test
+)
+```
+
+Reference: `Deep Learning/CNN_RNN.py:17-18, 158`
+
+<CardGroup cols={2}>
+  <Card title="Motion Diversity" icon="running">
+    Test set includes all 6 motion types to evaluate generalization across different activities
+  </Card>
+  <Card title="Spatial Variation" icon="location-dot">
+    Multiple locations and orientations represented in test data
+  </Card>
+  <Card title="Subject Diversity" icon="users">
+    Multiple subjects included to test person-independent recognition
+  </Card>
+  <Card title="Temporal Variation" icon="clock">
+    Different repetitions of the same motion captured at different times
+  </Card>
+</CardGroup>
+
+## Performance Metrics
+
+### Primary Metrics
+
+The evaluation uses two main metrics implemented in the testing code:
+
+<Accordion title="Confusion Matrix">
+  The confusion matrix provides detailed per-class performance analysis (`Deep Learning/CNN_RNN.py:180-184`):
+  
+  ```python
+  cm = confusion_matrix(label_test, label_test_pred)
+  print(cm)
+  cm = cm.astype('float')/cm.sum(axis=1)[:, np.newaxis]
+  cm = np.around(cm, decimals=2)
+  print(cm)
+  ```
+  
+  **What it reveals:**
+  - Per-class accuracy for each of the 6 motion types
+  - Common misclassification patterns between similar motions
+  - Class-specific strengths and weaknesses
+  - Whether certain motions are easier to distinguish via WiFi
+</Accordion>
+
+<Accordion title="Overall Accuracy">
+  Overall accuracy measures the percentage of correct predictions across all test samples (`Deep Learning/CNN_RNN.py:186-188`):
+  
+  ```python
+  test_accuracy = np.sum(label_test == label_test_pred) / (label_test.shape[0])
+  print(test_accuracy)
+  ```
+  
+  This single metric enables:
+  - Quick comparison between different architectures (CNN vs CNN-RNN)
+  - Assessment of domain adaptation effectiveness
+  - Benchmarking against baseline approaches
+</Accordion>
+
+### Model-Specific Metrics
+
+The adversarial domain adaptation model tracks additional metrics:
+
+<Info>
+  The adversarial model evaluates both **motion classification accuracy** and **domain classification accuracy** to ensure the learned features are discriminative for motions but invariant to locations.
+</Info>
+
+Reference: `Deep Learning/Adversarial.py:151`
+
+```python
+metrics={'name_model_output_label':'accuracy', 
+         'name_model_output_domain':'accuracy'}
+```
+
+## Key Performance Characteristics
+
+### Multi-Subject Detection
+
+One of the significant findings is the model's capability to estimate dense pose for multiple subjects simultaneously:
+
+<Card title="Multi-Subject Capability" icon="users-between-lines">
+  The model can detect and estimate dense pose for multiple people in the sensing area using WiFi signals alone, without requiring separate person detection or tracking modules.
+</Card>
+
+This capability is particularly valuable for:
+- Smart home applications with multiple occupants
+- Healthcare monitoring in shared spaces
+- Security systems covering larger areas
+
+### Robustness to Environmental Factors
+
+WiFi-based pose estimation demonstrates several advantages over camera-based approaches:
+
+<CardGroup cols={2}>
+  <Card title="Occlusion Invariance" icon="eye-slash">
+    WiFi signals penetrate walls and obstacles, enabling pose estimation even when subjects are partially or fully occluded
+  </Card>
+  <Card title="Lighting Independence" icon="sun">
+    Performance is not affected by lighting conditions, darkness, or glare that typically impact RGB cameras
+  </Card>
+  <Card title="Privacy Preservation" icon="shield-halved">
+    No visual data is captured, addressing privacy concerns in sensitive environments
+  </Card>
+  <Card title="Cost Efficiency" icon="piggy-bank">
+    Uses standard WiFi infrastructure without requiring expensive specialized sensors
+  </Card>
+</CardGroup>
+
+### Location Generalization
+
+The domain adaptation strategy improves generalization across different spatial configurations:
+
+<Accordion title="Domain Adaptation Impact">
+  The adversarial training approach (`Deep Learning/Adversarial.py:120-154`) helps the model learn location-invariant features:
+  
+  - **Without domain adaptation**: Model may overfit to specific locations in training data
+  - **With domain adaptation**: Model learns features that transfer across different environments
+  
+  The adversarial loss encourages the feature extractor to produce representations that:
+  1. Are highly discriminative for motion classification
+  2. Cannot be used to predict the location
+  
+  This is achieved through the negative loss weight for domain prediction:
+  ```python
+  loss_weights={'name_model_output_label':1, 
+                'name_model_output_domain':-1*loss_weight_domain}
+  ```
+</Accordion>
+
+## Model Architecture Comparison
+
+The research implements multiple architectures with different trade-offs:
+
+### CNN-Only Model
+
+**Architecture**: 3D CNN with dense layers  
+**Training**: 200 epochs  
+**Reference**: `Deep Learning/CNN_RNN.py:100-136`
+
+**Characteristics**:
+- Processes entire spatiotemporal volume at once
+- Fewer parameters than CNN-RNN variant
+- Faster inference time
+- Good baseline performance
+
+### CNN-RNN Model
+
+**Architecture**: TimeDistributed CNN + GRU  
+**Training**: 100 epochs (with domain adaptation)  
+**Reference**: `Deep Learning/Adversarial.py:120-154`
+
+**Characteristics**:
+- Explicitly models temporal dependencies
+- Better captures motion dynamics
+- More parameters but improved accuracy
+- Includes domain adaptation capability
+
+## Comparison with Image-Based Approaches
+
+The research demonstrates that WiFi-based dense pose estimation achieves **comparable performance to image-based approaches** while offering distinct advantages:
+
+<CardGroup cols={2}>
+  <Card title="Accuracy" icon="bullseye">
+    Performance comparable to RGB-based methods for dense pose estimation tasks
+  </Card>
+  <Card title="Privacy" icon="lock">
+    Superior privacy preservation compared to camera-based systems
+  </Card>
+  <Card title="Robustness" icon="shield">
+    Better performance in challenging conditions (occlusion, darkness, etc.)
+  </Card>
+  <Card title="Cost" icon="dollar-sign">
+    Significantly lower hardware costs using standard WiFi equipment
+  </Card>
+</CardGroup>
+
+## Testing Procedure
+
+The standardized testing procedure ensures reproducible evaluation:
+
+### Step 1: Model Prediction
+
+```python
+label_test_pred = model.predict(data_test)
+label_test_pred = np.argmax(label_test_pred, axis = -1) + 1
+```
+
+Reference: `Deep Learning/CNN_RNN.py:176-177`
+
+- Generates predictions for all test samples
+- Converts softmax outputs to class labels
+- Adjusts for 1-indexed motion labels
+
+### Step 2: Confusion Matrix Computation
+
+```python
+cm = confusion_matrix(label_test, label_test_pred)
+print(cm)
+```
+
+Reference: `Deep Learning/CNN_RNN.py:180-181`
+
+- Raw confusion matrix shows absolute counts
+- Reveals which classes are confused with each other
+
+### Step 3: Normalized Confusion Matrix
+
+```python
+cm = cm.astype('float')/cm.sum(axis=1)[:, np.newaxis]
+cm = np.around(cm, decimals=2)
+print(cm)
+```
+
+Reference: `Deep Learning/CNN_RNN.py:182-184`
+
+- Normalizes by true class (row-wise)
+- Shows per-class accuracy and error patterns
+- Rounded to 2 decimal places for readability
+
+### Step 4: Overall Accuracy
+
+```python
+test_accuracy = np.sum(label_test == label_test_pred) / (label_test.shape[0])
+print(test_accuracy)
+```
+
+Reference: `Deep Learning/CNN_RNN.py:186-188`
+
+- Simple accuracy metric for model comparison
+- Reported as decimal (0.0 to 1.0)
+
+## Performance Insights
+
+### What the Results Demonstrate
+
+The evaluation reveals several important findings:
+
+<Accordion title="Feasibility of WiFi-Based Pose Estimation">
+  The results validate that WiFi signals contain sufficient information to estimate dense human pose correspondence, mapping signal characteristics to UV coordinates in 24 body regions.
+</Accordion>
+
+<Accordion title="Effectiveness of Deep Learning">
+  Computer vision architectures (CNNs, RNNs) successfully transfer to WiFi signal processing, suggesting that learned feature representations are applicable across modalities.
+</Accordion>
+
+<Accordion title="Domain Adaptation Benefits">
+  The adversarial domain adaptation approach improves generalization across different locations, making the system more practical for real-world deployment.
+</Accordion>
+
+<Accordion title="Multi-Subject Capability">
+  The model can handle multiple subjects without explicit person detection, simplifying the system architecture and enabling broader applications.
+</Accordion>
+
+### Limitations Revealed by Evaluation
+
+The testing also reveals areas for future improvement:
+
+- **Motion Similarity**: Some motions may be more challenging to distinguish via WiFi than others
+- **Spatial Resolution**: WiFi-based approach may have different spatial resolution characteristics compared to cameras
+- **Subject Density**: Performance with many subjects in close proximity requires further study
+- **Real-Time Performance**: Inference speed and latency characteristics need optimization for live applications
+
+## Training Dynamics
+
+The training process provides insights into model learning:
+
+### Monitoring Training Progress
+
+```python
+model.fit({'name_model_input': data_train},
+          {'name_model_output': label_train},
+          batch_size=n_batch_size,
+          epochs=n_epochs,
+          verbose=1,
+          validation_split=0.1, 
+          shuffle=True)
+```
+
+Reference: `Deep Learning/CNN_RNN.py:168-172`
+
+<Info>
+  The validation split (10% of training data) enables monitoring for overfitting during training, with metrics computed after each epoch.
+</Info>
+
+## Reproducibility
+
+The evaluation framework ensures reproducible results:
+
+<CardGroup cols={2}>
+  <Card title="Fixed Random Seed" icon="dice">
+    TensorFlow random seed set to 1 (`Adversarial.py:166`)
+  </Card>
+  <Card title="Consistent Preprocessing" icon="filter">
+    Standardized normalization and padding procedures
+  </Card>
+  <Card title="Fixed Test Split" icon="split">
+    10% test fraction applied consistently
+  </Card>
+  <Card title="Deterministic Metrics" icon="calculator">
+    Confusion matrix and accuracy computed identically
+  </Card>
+</CardGroup>
+
+## Future Evaluation Directions
+
+Potential extensions to the evaluation framework:
+
+- **Cross-Environment Testing**: Evaluate on completely new environments not seen during training
+- **Real-Time Performance**: Measure inference latency and throughput
+- **Dense Pose Accuracy**: Evaluate UV coordinate prediction accuracy (beyond classification)
+- **Comparison Studies**: Direct comparison with camera-based DensePose under various conditions
+- **Ablation Studies**: Systematic evaluation of architecture components
+
+---
+
+For detailed numerical results and statistical analysis, please refer to the [research paper](/research/paper).

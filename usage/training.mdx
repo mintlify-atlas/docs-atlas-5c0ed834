@@ -1,0 +1,289 @@
+---
+title: 'Model Training'
+description: 'Learn how to train DensePose from WiFi models including CNN, CNN-RNN, and Adversarial approaches'
+icon: 'brain'
+---
+
+## Overview
+
+DensePose from WiFi supports multiple deep learning architectures for human pose estimation from WiFi signals. This guide covers training procedures for all supported models.
+
+## Model Architectures
+
+### CNN Model
+A pure convolutional neural network that processes 3D data (time, antennas, frequency).
+
+### CNN-RNN Model
+Combines CNN for spatial feature extraction with GRU (Gated Recurrent Unit) for temporal modeling.
+
+### Adversarial Model
+Uses domain-adversarial training to improve model generalization across different environments.
+
+## Training Configuration
+
+### Key Parameters
+
+The training process uses the following default parameters:
+
+```python
+# Training Parameters
+fraction_for_test = 0.1        # 10% data for testing
+n_epochs = 200                 # CNN model (100 for Adversarial)
+f_dropout_ratio = 0.5          # Dropout for regularization
+n_batch_size = 32              # Batch size
+f_learning_rate = 0.001        # Learning rate
+n_gru_hidden_units = 64        # GRU hidden units (RNN models)
+```
+
+<Note>
+  The validation split is set to 0.1 (10%) of the training data, meaning the final split is 81% train, 9% validation, and 10% test.
+</Note>
+
+### Data Configuration
+
+```python
+ALL_MOTION = [1,2,3,4,5,6]     # Motion classes to train on
+N_MOTION = len(ALL_MOTION)     # Number of motion classes
+data_dir = '/path/to/data/'    # Directory containing .mat files
+```
+
+## Training the CNN Model
+
+<Steps>
+  <Step title="Prepare the environment">
+    Ensure you have the required dependencies installed:
+    ```bash
+    pip install tensorflow keras scikit-learn scipy numpy
+    ```
+  </Step>
+
+  <Step title="Configure data directory">
+    Edit the `data_dir` parameter in `CNN_RNN.py` to point to your dataset:
+    ```python
+    data_dir = '/srv/node/NAS/NAS/zhangyi/TutorialData/DFS/20181130/'
+    ```
+  </Step>
+
+  <Step title="Run training script">
+    Execute the training script with GPU specification:
+    ```bash
+    # Use GPU 0
+    python "Deep Learning/CNN_RNN.py" 0
+    
+    # Use GPU 1
+    python "Deep Learning/CNN_RNN.py" 1
+    ```
+    
+    <Warning>
+      You must specify a GPU number (0 or 1) as a command-line argument. The script will exit if this argument is missing or invalid.
+    </Warning>
+  </Step>
+
+  <Step title="Monitor training progress">
+    The model will output training metrics including loss and accuracy for each epoch:
+    ```
+    Epoch 1/200
+    loss: 1.7921 - accuracy: 0.1667 - val_loss: 1.7918 - val_accuracy: 0.1667
+    Epoch 2/200
+    loss: 1.7913 - accuracy: 0.1715 - val_loss: 1.7902 - val_accuracy: 0.1750
+    ...
+    ```
+  </Step>
+</Steps>
+
+## Training the Adversarial Model
+
+The adversarial model uses domain-adversarial training to improve robustness across different locations.
+
+<Steps>
+  <Step title="Understand the architecture">
+    The adversarial model has two output branches:
+    - **Label predictor**: Classifies the motion type
+    - **Domain predictor**: Predicts the location (adversarial component)
+    
+    The domain predictor has a negative loss weight, encouraging the feature extractor to learn location-invariant features.
+  </Step>
+
+  <Step title="Configure domain parameters">
+    ```python
+    N_LOCATION = 5              # Number of different locations
+    loss_weight_domain = 1      # Weight for domain adversarial loss
+    ```
+  </Step>
+
+  <Step title="Run training">
+    ```bash
+    python "Deep Learning/Adversarial.py" 0
+    ```
+    
+    The adversarial model trains for 100 epochs by default (fewer than the CNN model).
+  </Step>
+</Steps>
+
+## Model Architecture Details
+
+### CNN Architecture (from CNN_RNN.py:100-136)
+
+```python
+def assemble_model(input_shape, n_class):
+    model_input = Input(shape=input_shape, dtype='float32')
+    
+    # 3D Convolution for spatial-temporal features
+    x = Conv3D(16, kernel_size=(5,3,6), activation='relu',
+               data_format='channels_last', input_shape=input_shape)(model_input)
+    x = MaxPooling3D(pool_size=(2,2,2))(x)
+    
+    # Dense layers for classification
+    x = Flatten()(x)
+    x = Dense(256, activation='relu')(x)
+    x = Dropout(f_dropout_ratio)(x)
+    x = Dense(128, activation='relu')(x)
+    x = Dropout(f_dropout_ratio)(x)
+    model_output = Dense(n_class, activation='softmax')(x)
+    
+    # Compile model
+    model = Model(inputs=model_input, outputs=model_output)
+    model.compile(optimizer=keras.optimizers.RMSprop(lr=f_learning_rate),
+                  loss='categorical_crossentropy',
+                  metrics=['accuracy'])
+    return model
+```
+
+### CNN-RNN Architecture (commented in CNN_RNN.py:115-127)
+
+For temporal modeling, you can enable the CNN-RNN architecture:
+
+```python
+# TimeDistributed CNN for frame-level features
+x = TimeDistributed(Conv2D(16, kernel_size=(3,6), activation='relu'))(model_input)
+x = TimeDistributed(MaxPooling2D(pool_size=(2,2)))(x)
+x = TimeDistributed(Flatten())(x)
+x = TimeDistributed(Dense(128, activation='relu'))(x)
+x = TimeDistributed(Dropout(f_dropout_ratio))(x)
+x = TimeDistributed(Dense(64, activation='relu'))(x)
+
+# GRU for temporal modeling
+x = GRU(n_gru_hidden_units, return_sequences=False)(x)
+x = Dropout(f_dropout_ratio)(x)
+model_output = Dense(n_class, activation='softmax')(x)
+```
+
+### Adversarial Architecture (from Adversarial.py:120-154)
+
+```python
+def assemble_model(input_shape, n_class, n_domain):
+    model_input = Input(shape=input_shape, dtype='float32')
+    
+    # Feature extractor (CNN-RNN)
+    x = TimeDistributed(Conv2D(16, kernel_size=(3,6), activation='relu'))(model_input)
+    x = TimeDistributed(MaxPooling2D(pool_size=(2,2)))(x)
+    x = TimeDistributed(Flatten())(x)
+    x = TimeDistributed(Dense(128, activation='relu'))(x)
+    x = TimeDistributed(Dropout(f_dropout_ratio))(x)
+    x = TimeDistributed(Dense(64, activation='relu'))(x)
+    x = GRU(n_gru_hidden_units, return_sequences=False)(x)
+    x_feat = Dropout(f_dropout_ratio)(x)
+    
+    # Label prediction branch
+    x_1 = Dense(64, activation='relu')(x_feat)
+    x_1 = Dense(32, activation='relu')(x_1)
+    model_output_label = Dense(n_class, activation='softmax',
+                               name='name_model_output_label')(x_1)
+    
+    # Domain prediction branch (adversarial)
+    x_2 = Dense(64, activation='relu')(x_feat)
+    x_2 = Dense(32, activation='relu')(x_2)
+    model_output_domain = Dense(n_domain, activation='softmax',
+                                name='name_model_output_domain')(x_2)
+    
+    # Compile with adversarial loss
+    model = Model(inputs=model_input, outputs=[model_output_label, model_output_domain])
+    model.compile(
+        optimizer=keras.optimizers.RMSprop(lr=f_learning_rate),
+        loss={'name_model_output_label': custom_loss_label(),
+              'name_model_output_domain': custom_loss_domain()},
+        loss_weights={'name_model_output_label': 1,
+                     'name_model_output_domain': -1 * loss_weight_domain},
+        metrics={'name_model_output_label': 'accuracy',
+                'name_model_output_domain': 'accuracy'}
+    )
+    return model
+```
+
+<Note>
+  The negative loss weight for the domain predictor creates an adversarial training setup where the feature extractor learns to fool the domain classifier.
+</Note>
+
+## Training Output
+
+### During Training
+
+The script outputs:
+1. **Dataset information**: Number of samples and dimensions
+2. **Train/test split**: Sample counts for each set
+3. **Model summary**: Architecture details and parameter count
+4. **Epoch progress**: Loss and accuracy metrics
+
+### After Training
+
+<CodeGroup>
+```text Confusion Matrix
+[[45  2  1  0  1  0]
+ [ 1 48  0  1  0  1]
+ [ 0  0 47  2  1  0]
+ [ 0  1  3 44  2  0]
+ [ 1  0  1  2 45  1]
+ [ 0  1  0  0  1 48]]
+```
+
+```text Normalized Confusion Matrix
+[[0.92 0.04 0.02 0.00 0.02 0.00]
+ [0.02 0.94 0.00 0.02 0.00 0.02]
+ [0.00 0.00 0.94 0.04 0.02 0.00]
+ [0.00 0.02 0.06 0.88 0.04 0.00]
+ [0.02 0.00 0.02 0.04 0.90 0.02]
+ [0.00 0.02 0.00 0.00 0.02 0.96]]
+```
+
+```text Test Accuracy
+0.9366666666666666
+```
+</CodeGroup>
+
+## GPU Configuration
+
+Both training scripts support GPU acceleration:
+
+```python
+# Configure GPU (from CNN_RNN.py:140-151)
+if len(sys.argv) < 2:
+    print('Please specify GPU sequence...')
+    exit(0)
+    
+if (sys.argv[1] == '1' or sys.argv[1] == '0'):
+    os.environ["CUDA_VISIBLE_DEVICES"] = sys.argv[1]
+    config = tf.compat.v1.ConfigProto()
+    config.gpu_options.allow_growth = True
+    tf.compat.v1.keras.backend.set_session(tf.compat.v1.Session(config=config))
+    tf.compat.v1.set_random_seed(1)
+else:
+    print('Wrong GPU number, 0 or 1 supported!')
+    exit(0)
+```
+
+<Tip>
+  The `allow_growth` setting enables dynamic GPU memory allocation, which is useful when running multiple experiments.
+</Tip>
+
+## Best Practices
+
+1. **Data Augmentation**: Consider augmenting your training data to improve generalization
+2. **Learning Rate Scheduling**: Implement learning rate decay for better convergence
+3. **Early Stopping**: Monitor validation loss to prevent overfitting
+4. **Model Checkpointing**: Save model weights during training to resume if interrupted
+5. **Hyperparameter Tuning**: Experiment with different dropout rates, learning rates, and hidden units
+
+## Next Steps
+
+- [Data Preprocessing](/usage/data-preprocessing) - Learn about data preparation steps
+- [Inference](/usage/inference) - Use trained models for prediction

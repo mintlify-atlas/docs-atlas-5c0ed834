@@ -1,0 +1,199 @@
+---
+title: "CNN+RNN Model"
+description: "3D Convolutional Neural Network for WiFi-based human activity recognition"
+---
+
+## Overview
+
+The CNN+RNN model is a deep learning architecture designed for human activity recognition using WiFi Doppler spectrum data. While the code includes a commented-out CNN+RNN hybrid architecture, the active implementation uses a 3D CNN followed by fully connected layers for efficient spatial-temporal feature extraction.
+
+## Function Definition
+
+### assemble_model
+
+Assembles and compiles the CNN model for activity classification.
+
+```python
+def assemble_model(input_shape, n_class)
+```
+
+#### Parameters
+
+<ParamField path="input_shape" type="tuple" required>
+  Shape of the input data: `(T_MAX, 6, 121, 1)` where:
+  - `T_MAX`: Maximum time steps after zero-padding
+  - `6`: Number of WiFi antennas
+  - `121`: Doppler frequency bins
+  - `1`: Single channel (Doppler spectrum intensity)
+</ParamField>
+
+<ParamField path="n_class" type="int" required>
+  Number of activity classes to predict. Default is 6 motions in the dataset.
+</ParamField>
+
+<ResponseField name="return" type="keras.Model">
+  Compiled Keras model ready for training with RMSprop optimizer, categorical crossentropy loss, and accuracy metrics.
+</ResponseField>
+
+## Model Architecture
+
+The model uses a 3D convolutional architecture to process spatial-temporal WiFi data:
+
+### Layers
+
+1. **Input Layer**
+   - Shape: `(T_MAX, 6, 121, 1)`
+   - Data format: `channels_last`
+
+2. **3D Convolutional Layer**
+   - Filters: 16
+   - Kernel size: `(5, 3, 6)`
+   - Activation: ReLU
+   - Output shape: `(T_MAX-4, 4, 116, 16)`
+
+3. **3D Max Pooling Layer**
+   - Pool size: `(2, 2, 2)`
+   - Output shape: `((T_MAX-4)/2, 2, 58, 16)`
+
+4. **Flatten Layer**
+   - Output shape: `((T_MAX-4)*58*16,)`
+
+5. **Dense Layer 1**
+   - Units: 256
+   - Activation: ReLU
+
+6. **Dropout Layer 1**
+   - Rate: 0.5 (configurable via `f_dropout_ratio`)
+
+7. **Dense Layer 2**
+   - Units: 128
+   - Activation: ReLU
+
+8. **Dropout Layer 2**
+   - Rate: 0.5
+
+9. **Output Layer**
+   - Units: `n_class`
+   - Activation: Softmax
+   - Name: `name_model_output`
+
+## Compilation Settings
+
+<ParamField path="optimizer" type="keras.optimizers.RMSprop">
+  RMSprop optimizer with learning rate of 0.001
+</ParamField>
+
+<ParamField path="loss" type="string">
+  `categorical_crossentropy` for multi-class classification
+</ParamField>
+
+<ParamField path="metrics" type="list">
+  `['accuracy']` - tracks classification accuracy during training
+</ParamField>
+
+## Usage Example
+
+```python
+from keras.models import Model
+import keras
+
+# Configuration
+fraction_for_test = 0.1
+n_epochs = 200
+f_dropout_ratio = 0.5
+n_batch_size = 32
+f_learning_rate = 0.001
+N_MOTION = 6  # Number of activity classes
+
+# Load and preprocess data
+data, label = load_data(data_dir)
+print(f'Loaded dataset of {label.shape[0]} samples')
+
+# Split into train and test sets
+[data_train, data_test, label_train, label_test] = train_test_split(
+    data, label, test_size=fraction_for_test
+)
+
+# One-hot encode labels
+label_train = onehot_encoding(label_train, N_MOTION)
+
+# Assemble the model
+model = assemble_model(
+    input_shape=(T_MAX, 6, 121, 1),
+    n_class=N_MOTION
+)
+
+# Display model architecture
+model.summary()
+
+# Train the model
+model.fit(
+    {'name_model_input': data_train},
+    {'name_model_output': label_train},
+    batch_size=n_batch_size,
+    epochs=n_epochs,
+    verbose=1,
+    validation_split=0.1,
+    shuffle=True
+)
+
+# Evaluate on test data
+print('Testing...')
+label_test_pred = model.predict(data_test)
+label_test_pred = np.argmax(label_test_pred, axis=-1) + 1
+
+# Calculate accuracy
+test_accuracy = np.sum(label_test == label_test_pred) / label_test.shape[0]
+print(f'Test Accuracy: {test_accuracy}')
+```
+
+## Alternative Architecture
+
+<Accordion title="CNN+RNN Hybrid (Commented Implementation)">
+  The code includes an alternative architecture that combines CNN with GRU (Gated Recurrent Unit):
+
+  1. **TimeDistributed Conv2D**: Applies 2D convolution at each time step
+     - Filters: 16, Kernel: `(3, 6)`, Activation: ReLU
+  
+  2. **TimeDistributed MaxPooling2D**: Pool size `(2, 2)`
+  
+  3. **TimeDistributed Flatten**: Flattens spatial dimensions
+  
+  4. **TimeDistributed Dense Layers**: Two dense layers (128 and 64 units)
+  
+  5. **GRU Layer**: 64 hidden units for temporal modeling
+  
+  6. **Dropout and Output**: Dropout followed by softmax classification
+
+  This architecture can be enabled by uncommenting lines 115-127 and commenting out the 3D CNN section.
+</Accordion>
+
+## Data Preprocessing
+
+The model expects input data to be:
+- Normalized to [0, 1] range
+- Zero-padded to `T_MAX` time steps
+- Reshaped to `(N, T_MAX, 6, 121, 1)` format
+- Labels one-hot encoded for training
+
+## Training Configuration
+
+<ParamField path="n_epochs" type="int" default="200">
+  Number of training epochs
+</ParamField>
+
+<ParamField path="n_batch_size" type="int" default="32">
+  Batch size for training
+</ParamField>
+
+<ParamField path="f_learning_rate" type="float" default="0.001">
+  Learning rate for RMSprop optimizer
+</ParamField>
+
+<ParamField path="f_dropout_ratio" type="float" default="0.5">
+  Dropout rate for regularization
+</ParamField>
+
+## Source Reference
+
+Implemented in: `Deep Learning/CNN_RNN.py:100-136`

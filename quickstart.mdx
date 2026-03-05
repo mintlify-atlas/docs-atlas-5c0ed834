@@ -1,80 +1,252 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get started with DensePose from WiFi in minutes"
 ---
 
-## Get started in three steps
+This quickstart guide will help you run your first dense pose estimation using WiFi signals. We'll walk through loading data, training a simple model, and making predictions.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before starting, make sure you have:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
+- Completed the [installation](/installation) steps
+- Activated your conda environment: `conda activate densepose-wifi`
+- Basic understanding of Python and deep learning
+
+## Quick Example
+
+Let's run a complete example using the CNN model to estimate human poses from WiFi signals.
+
+<Steps>
+  <Step title="Prepare Your Workspace">
+    Navigate to the DensePose from WiFi directory:
+
+    ```bash
+    cd DensePose_from_WiFi
+    ```
+
+    Ensure your WiFi signal data is in the correct format (`.mat` files with doppler spectrum data).
+  </Step>
+
+  <Step title="Run the CNN Model">
+    Train the CNN model using GPU 0:
+
+    ```bash
+    python "Deep Learning/CNN_RNN.py" 0
+    ```
+
+    The script will:
+    - Load WiFi signal data from the specified directory
+    - Preprocess and normalize the data
+    - Train a CNN or CNN-RNN model
+    - Evaluate performance on the test set
+    - Display confusion matrix and accuracy
+
+    <Note>
+      The default configuration uses 200 epochs with a batch size of 32. Training time depends on your dataset size and GPU.
+    </Note>
+  </Step>
+
+  <Step title="View Results">
+    After training completes, you'll see output similar to:
+
+    ```
+    Loaded dataset of 1500 samples, each sized (150, 6, 121, 1)
+
+    Train on 1350 samples
+    Test on 150 samples
+
+    Epoch 1/200
+    ...
+    Epoch 200/200
+
+    Testing...
+    [[23  2  0  1  0  0]
+     [ 1 24  0  0  1  0]
+     [ 0  0 25  0  0  1]
+     [ 2  0  0 23  1  0]
+     [ 0  1  0  0 24  1]
+     [ 0  0  2  1  0 23]]
+
+    Accuracy: 0.92
+    ```
+
+    The confusion matrix shows predicted vs actual pose classes, and the accuracy indicates overall performance.
+  </Step>
+</Steps>
+
+## Understanding the Code
+
+Here's what happens under the hood when you run the quickstart example:
+
+### 1. Data Loading
+
+The `load_data` function loads WiFi CSI data from `.mat` files:
+
+```python
+def load_data(path_to_data):
+    global T_MAX
+    data = []
+    label = []
     
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
+    for data_root, data_dirs, data_files in os.walk(path_to_data):
+        for data_file_name in data_files:
+            file_path = os.path.join(data_root, data_file_name)
+            
+            # Load doppler spectrum from .mat file
+            data_1 = scio.loadmat(file_path)['doppler_spectrum']  # [6, 121, T]
+            
+            # Extract metadata from filename
+            label_1 = int(data_file_name.split('-')[1])
+            
+            # Downsample and normalize
+            data_1 = data_1[:, :, 0::10]
+            data_normed_1 = normalize_data(data_1)
+            
+            data.append(data_normed_1.tolist())
+            label.append(label_1)
     
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
+    # Pad sequences and reshape
+    data = zero_padding(data, T_MAX)
+    data = np.swapaxes(np.swapaxes(data, 1, 3), 2, 3)
+    data = np.expand_dims(data, axis=-1)  # [N, T_MAX, 6, 121, 1]
     
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    return data, label
+```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+### 2. Model Architecture
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+The CNN model processes temporal WiFi data:
 
-### Step 3: Go live
+```python
+def assemble_model(input_shape, n_class):
+    model_input = Input(shape=input_shape, dtype='float32')
+    
+    # 3D CNN for spatio-temporal feature extraction
+    x = Conv3D(16, kernel_size=(5,3,6), activation='relu')(model_input)
+    x = MaxPooling3D(pool_size=(2,2,2))(x)
+    
+    # Dense layers for classification
+    x = Flatten()(x)
+    x = Dense(256, activation='relu')(x)
+    x = Dropout(0.5)(x)
+    x = Dense(128, activation='relu')(x)
+    x = Dropout(0.5)(x)
+    model_output = Dense(n_class, activation='softmax')(x)
+    
+    model = Model(inputs=model_input, outputs=model_output)
+    model.compile(
+        optimizer=keras.optimizers.RMSprop(lr=0.001),
+        loss='categorical_crossentropy',
+        metrics=['accuracy']
+    )
+    
+    return model
+```
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+### 3. Training
 
-## Next steps
+The model is trained with standard supervised learning:
 
-Now that you have your docs running, explore these key features:
+```python
+# Split data
+[data_train, data_test, label_train, label_test] = train_test_split(
+    data, label, test_size=0.1
+)
+
+# One-hot encode labels
+label_train = onehot_encoding(label_train, N_MOTION)
+
+# Train model
+model = assemble_model(input_shape=(T_MAX, 6, 121, 1), n_class=N_MOTION)
+model.fit(
+    data_train, label_train,
+    batch_size=32,
+    epochs=200,
+    validation_split=0.1,
+    shuffle=True
+)
+
+# Evaluate
+label_test_pred = model.predict(data_test)
+label_test_pred = np.argmax(label_test_pred, axis=-1) + 1
+accuracy = np.sum(label_test == label_test_pred) / len(label_test)
+```
+
+## Try Different Models
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="CNN-RNN Model" icon="brain" href="/models/cnn-rnn">
+    Use temporal modeling with GRU layers for better sequence understanding
+  </Card>
+  <Card title="Adversarial Model" icon="shield" href="/models/adversarial">
+    Train with domain adaptation for location-independent pose estimation
+  </Card>
+  <Card title="Modality Translation" icon="arrows-rotate" href="/models/modality-translation-network">
+    Use MLP networks to map WiFi CSI to pose coordinates
+  </Card>
+  <Card title="Custom Training" icon="code" href="/usage/training">
+    Learn how to customize training parameters and configurations
+  </Card>
 </CardGroup>
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+## Customizing the Quickstart
+
+You can modify the training configuration by editing the parameters in the Python files:
+
+<AccordionGroup>
+  <Accordion title="Change the number of epochs">
+    Edit `Deep Learning/CNN_RNN.py` line 22:
+    
+    ```python
+    n_epochs = 200  # Change to your desired number
+    ```
+  </Accordion>
+
+  <Accordion title="Adjust batch size">
+    Edit line 25:
+    
+    ```python
+    n_batch_size = 32  # Reduce if running out of memory
+    ```
+  </Accordion>
+
+  <Accordion title="Modify learning rate">
+    Edit line 26:
+    
+    ```python
+    f_learning_rate = 0.001  # Adjust for faster/slower convergence
+    ```
+  </Accordion>
+
+  <Accordion title="Change data directory">
+    Edit line 18:
+    
+    ```python
+    data_dir = '/path/to/your/data/'
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+Now that you've run your first model, explore these topics:
+
+<CardGroup cols={2}>
+  <Card title="WiFi Sensing Concepts" icon="wifi" href="/concepts/wifi-sensing">
+    Understand how WiFi signals encode pose information
+  </Card>
+  <Card title="Data Preprocessing" icon="database" href="/usage/data-preprocessing">
+    Learn about data formats and preprocessing pipelines
+  </Card>
+  <Card title="Model Architectures" icon="sitemap" href="/concepts/architecture-overview">
+    Deep dive into the neural network architectures
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/mlp">
+    Explore the complete API documentation
+  </Card>
+</CardGroup>
+
+<Tip>
+  **Pro tip**: Start with the CNN model for faster training, then experiment with CNN-RNN or adversarial models for improved accuracy.
+</Tip>

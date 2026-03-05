@@ -1,0 +1,304 @@
+---
+title: 'Adversarial Domain Adaptation'
+description: 'Domain-adversarial neural network for location-invariant WiFi-based human pose estimation'
+---
+
+## Overview
+
+The adversarial learning architecture implements domain adaptation to make the model robust to different sensing locations. It uses a dual-branch design with adversarial loss weighting to learn location-invariant features for human motion recognition.
+
+## Architecture Design
+
+### Dual-Output Structure
+
+The model consists of three main components:
+
+1. **Feature Extractor**: Shared CNN+RNN backbone
+2. **Label Predictor**: Classifies human motions
+3. **Domain Predictor**: Identifies sensing locations (trained adversarially)
+
+<Note>
+  The domain predictor is trained with **negative loss weight** to encourage the feature extractor to learn location-invariant representations.
+</Note>
+
+## Model Architecture
+
+### Feature Extraction Backbone
+
+```python
+# CNN+RNN Feature Extractor
+x = TimeDistributed(Conv2D(16, kernel_size=(3,6), activation='relu',
+                           data_format='channels_last'))(model_input)
+x = TimeDistributed(MaxPooling2D(pool_size=(2,2)))(x)
+
+x = TimeDistributed(Flatten())(x)
+x = TimeDistributed(Dense(128, activation='relu'))(x)
+x = TimeDistributed(Dropout(f_dropout_ratio))(x)
+x = TimeDistributed(Dense(64, activation='relu'))(x)
+
+x = GRU(n_gru_hidden_units, return_sequences=False)(x)
+x_feat = Dropout(f_dropout_ratio)(x)
+```
+
+**Components:**
+- **TimeDistributed Conv2D**: Extracts spatial features from each time frame
+- **TimeDistributed Dense**: Processes features through fully connected layers
+- **GRU**: Captures temporal dependencies across the sequence
+- **Shared Features** (`x_feat`): Used by both prediction branches
+
+### Label Prediction Branch
+
+```python
+# Motion Classification Branch
+x_1 = Dense(64, activation='relu')(x_feat)
+x_1 = Dense(32, activation='relu')(x_1)
+model_output_label = Dense(n_class, activation='softmax',
+                          name='name_model_output_label')(x_1)
+```
+
+Predicts the motion class from the learned features.
+
+### Domain Prediction Branch
+
+```python
+# Location Identification Branch
+x_2 = Dense(64, activation='relu')(x_feat)
+x_2 = Dense(32, activation='relu')(x_2)
+model_output_domain = Dense(n_domain, activation='softmax',
+                           name='name_model_output_domain')(x_2)
+```
+
+Predicts the sensing location (domain) from the same features.
+
+## Adversarial Learning
+
+### Custom Loss Functions
+
+Both branches use custom categorical crossentropy loss:
+
+<CodeGroup>
+
+```python Label Loss
+def custom_loss_label():
+    def lossfn(y_true, y_pred):
+        myloss_batch = -1 * K.sum(
+            y_true * K.log(y_pred + K.epsilon()),
+            axis=-1,
+            keepdims=False
+        )
+        myloss = K.mean(myloss_batch, axis=-1, keepdims=False)
+        return myloss
+    return lossfn
+```
+
+```python Domain Loss
+def custom_loss_domain():
+    def lossfn(y_true, y_pred):
+        myloss_batch = -1 * K.sum(
+            y_true * K.log(y_pred + K.epsilon()),
+            axis=-1,
+            keepdims=False
+        )
+        myloss = K.mean(myloss_batch, axis=-1, keepdims=False)
+        return myloss
+    return lossfn
+```
+
+</CodeGroup>
+
+### Loss Weighting Strategy
+
+The key to adversarial learning is the **negative weight** on the domain loss:
+
+```python
+model.compile(
+    optimizer=keras.optimizers.RMSprop(lr=f_learning_rate),
+    loss={
+        'name_model_output_label': custom_loss_label(),
+        'name_model_output_domain': custom_loss_domain()
+    },
+    loss_weights={
+        'name_model_output_label': 1,
+        'name_model_output_domain': -1 * loss_weight_domain  # Negative!
+    },
+    metrics={
+        'name_model_output_label': 'accuracy',
+        'name_model_output_domain': 'accuracy'
+    }
+)
+```
+
+<Accordion title="How Adversarial Training Works">
+
+**Label Prediction** (weight = +1):
+- Feature extractor learns to classify motions correctly
+- Gradients update features to improve motion recognition
+
+**Domain Prediction** (weight = -1):
+- Domain classifier tries to identify the location
+- Negative weight causes feature extractor to **confuse** the domain classifier
+- Features become location-invariant while preserving motion information
+
+**Result**: The model learns features that are discriminative for motion but invariant to location.
+
+</Accordion>
+
+## Hyperparameters
+
+<ParamField path="n_epochs" type="integer" default="100">
+  Number of training epochs
+</ParamField>
+
+<ParamField path="f_dropout_ratio" type="float" default="0.5">
+  Dropout probability for regularization
+</ParamField>
+
+<ParamField path="n_gru_hidden_units" type="integer" default="64">
+  Number of hidden units in GRU layer
+</ParamField>
+
+<ParamField path="n_batch_size" type="integer" default="32">
+  Training batch size
+</ParamField>
+
+<ParamField path="f_learning_rate" type="float" default="0.001">
+  Learning rate for RMSprop optimizer
+</ParamField>
+
+<ParamField path="loss_weight_domain" type="float" default="1">
+  Magnitude of adversarial loss weight (applied as -1 × loss_weight_domain)
+</ParamField>
+
+<ParamField path="N_LOCATION" type="integer" default="5">
+  Number of different sensing locations (domains)
+</ParamField>
+
+## Training Process
+
+### Data Loading
+
+The data loader extracts domain labels (locations) in addition to motion labels:
+
+```python
+def load_data(path_to_data):
+    data = []
+    label = []      # Motion class
+    domain = []     # Location ID
+    
+    for data_file_name in data_files:
+        label_1 = int(data_file_name.split('-')[1])      # Motion
+        location_1 = int(data_file_name.split('-')[2])   # Location
+        
+        # Process and append
+        data.append(data_normed_1.tolist())
+        label.append(label_1)
+        domain.append(location_1)
+    
+    return data, label, domain
+```
+
+### Multi-Output Training
+
+```python
+# Load data with domain labels
+data, label, domain = load_data(data_dir)
+
+# Split data
+[data_train, data_test, label_train, label_test, 
+ domain_train, domain_test] = train_test_split(
+    data, label, domain, test_size=fraction_for_test
+)
+
+# One-hot encode both outputs
+label_train = onehot_encoding(label_train, N_MOTION)
+domain_train = onehot_encoding(domain_train, N_LOCATION)
+
+# Train with dual outputs
+model.fit(
+    {'name_model_input': data_train},
+    {
+        'name_model_output_label': label_train,
+        'name_model_output_domain': domain_train
+    },
+    batch_size=n_batch_size,
+    epochs=n_epochs,
+    verbose=1,
+    validation_split=0.1,
+    shuffle=True
+)
+```
+
+## Model Assembly
+
+The complete model assembly function:
+
+```python
+def assemble_model(input_shape, n_class, n_domain):
+    model_input = Input(shape=input_shape, dtype='float32',
+                       name='name_model_input')
+    
+    # Feature extraction (CNN+RNN)
+    x = TimeDistributed(Conv2D(...))(model_input)
+    # ... (see Feature Extraction Backbone above)
+    x_feat = Dropout(f_dropout_ratio)(x)
+    
+    # Label prediction branch
+    x_1 = Dense(64, activation='relu')(x_feat)
+    x_1 = Dense(32, activation='relu')(x_1)
+    model_output_label = Dense(n_class, activation='softmax',
+                              name='name_model_output_label')(x_1)
+    
+    # Domain prediction branch
+    x_2 = Dense(64, activation='relu')(x_feat)
+    x_2 = Dense(32, activation='relu')(x_2)
+    model_output_domain = Dense(n_domain, activation='softmax',
+                               name='name_model_output_domain')(x_2)
+    
+    # Compile with adversarial loss
+    model = Model(inputs=model_input,
+                 outputs=[model_output_label, model_output_domain])
+    model.compile(
+        optimizer=keras.optimizers.RMSprop(lr=f_learning_rate),
+        loss={
+            'name_model_output_label': custom_loss_label(),
+            'name_model_output_domain': custom_loss_domain()
+        },
+        loss_weights={
+            'name_model_output_label': 1,
+            'name_model_output_domain': -1 * loss_weight_domain
+        },
+        metrics={
+            'name_model_output_label': 'accuracy',
+            'name_model_output_domain': 'accuracy'
+        }
+    )
+    
+    return model
+```
+
+## Evaluation
+
+During testing, only the label predictions are used:
+
+```python
+# Predict (returns both label and domain predictions)
+[label_test_pred, _] = model.predict(data_test)
+label_test_pred = np.argmax(label_test_pred, axis=-1) + 1
+
+# Compute confusion matrix and accuracy
+cm = confusion_matrix(label_test, label_test_pred)
+test_accuracy = np.sum(label_test == label_test_pred) / label_test.shape[0]
+```
+
+## Key Advantages
+
+- **Location Invariance**: Model generalizes across different sensing environments
+- **Adversarial Learning**: Automatic feature disentanglement without manual feature engineering
+- **Multi-Task Learning**: Joint training improves feature quality
+- **Flexible Adaptation**: Adjustable `loss_weight_domain` controls trade-off
+
+## Use Cases
+
+- **Cross-Location Deployment**: Train in one location, deploy in another
+- **Domain Generalization**: Improve robustness to environmental variations
+- **Transfer Learning**: Adapt to new locations with minimal fine-tuning

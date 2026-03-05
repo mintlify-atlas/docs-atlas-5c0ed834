@@ -1,0 +1,82 @@
+---
+title: "Introduction"
+description: "Estimate dense human pose correspondence using WiFi signals and deep learning"
+---
+
+<img
+  className="block"
+  src="https://raw.githubusercontent.com/superstar1225/DensePose_from_WiFi/main/assets/WiFi_Densepose.png"
+  alt="DensePose from WiFi"
+/>
+
+## What is DensePose from WiFi?
+
+DensePose from WiFi is a groundbreaking approach that uses WiFi signals combined with deep learning architectures to estimate dense human pose correspondence. Unlike traditional vision-based methods, this technology provides privacy-preserving human sensing without the need for cameras.
+
+<CardGroup cols={2}>
+  <Card title="Privacy-Preserving" icon="shield-halved">
+    No cameras required - uses WiFi signals for human pose detection
+  </Card>
+  <Card title="Multi-Subject Detection" icon="users">
+    Capable of detecting and estimating poses for multiple subjects simultaneously
+  </Card>
+  <Card title="Low-Cost Hardware" icon="wifi">
+    Uses standard WiFi antennas instead of expensive LiDAR or specialized sensors
+  </Card>
+  <Card title="Robust Performance" icon="chart-line">
+    Works effectively in conditions where cameras fail, such as poor lighting or occlusion
+  </Card>
+</CardGroup>
+
+## How It Works
+
+The system maps the phase and amplitude of WiFi signals to UV coordinates within 24 human body regions using a deep neural network. This modality translation approach achieves comparable performance to image-based pose estimation methods while addressing key limitations:
+
+- **Occlusion Resistance**: Works through walls and in scenarios where cameras are blocked
+- **Lighting Independence**: Not affected by poor lighting conditions
+- **Privacy Protection**: No visual data captured, addressing privacy concerns
+- **Accessibility**: Broadly accessible using commodity WiFi hardware
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="CNN+RNN Architecture" icon="brain" href="/models/cnn-rnn">
+    Temporal modeling with convolutional and recurrent neural networks
+  </Card>
+  <Card title="Adversarial Learning" icon="shield" href="/models/adversarial">
+    Domain adaptation for location-independent pose estimation
+  </Card>
+  <Card title="Modality Translation" icon="arrows-rotate" href="/concepts/modality-translation">
+    Translates WiFi CSI signals to dense pose UV coordinates
+  </Card>
+  <Card title="Real-World Applications" icon="lightbulb" href="/research/methodology">
+    Smart homes, healthcare monitoring, security, and more
+  </Card>
+</CardGroup>
+
+## Getting Started
+
+Ready to explore DensePose from WiFi? Start with these resources:
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Set up your environment and install dependencies
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first pose estimation in minutes
+  </Card>
+  <Card title="Architecture Overview" icon="sitemap" href="/concepts/architecture-overview">
+    Understand the system architecture and components
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/mlp">
+    Explore the model APIs and data processing functions
+  </Card>
+</CardGroup>
+
+## Research Background
+
+This work expands on recent research exploring WiFi antennas (1D sensors) for body segmentation and key-point detection. By combining WiFi signal processing with deep learning architectures commonly used in computer vision, this project demonstrates that dense pose estimation is possible using only WiFi signals as input.
+
+<Note>
+  This technology paves the way for low-cost, broadly accessible, and privacy-preserving algorithms for human sensing across various applications.
+</Note>

@@ -1,0 +1,141 @@
+---
+title: WiFi Sensing
+description: Understanding how WiFi signals enable human pose estimation
+---
+
+# WiFi Sensing for Pose Estimation
+
+WiFi sensing leverages readily available WiFi signals to perform human pose estimation without the need for cameras or specialized hardware. This approach addresses critical limitations in traditional computer vision systems while providing a privacy-preserving alternative.
+
+## What is WiFi CSI?
+
+**Channel State Information (CSI)** represents how WiFi signals propagate through an environment. When a human body moves within a WiFi field, it affects the signal propagation, creating unique patterns that can be analyzed to infer body pose and movement.
+
+<CardGroup cols={2}>
+  <Card title="Phase Information" icon="wave-sine">
+    Captures the timing differences of WiFi signal arrivals, highly sensitive to body position and orientation
+  </Card>
+  <Card title="Amplitude Information" icon="signal">
+    Measures signal strength variations caused by human body reflections and absorption
+  </Card>
+</CardGroup>
+
+## The 3x3 WiFi Antenna Array
+
+The DensePose from WiFi system utilizes a **3×3 antenna array** configuration that captures spatial diversity in WiFi signals. This configuration is critical for understanding the spatial distribution of signal reflections.
+
+```python
+# From Modaility_Translation_Network.py
+input_size = 9  # (3 x 3) flattened size
+hidden_size = 64
+output_size = 32  # Latent space size
+
+# Flatten the amplitude and phase tensors
+amplitude_flattened = amplitude_tensor.view(-1, input_size)
+phase_flattened = phase_tensor.view(-1, input_size)
+```
+
+<Info>
+The 3×3 antenna array provides 9 independent signal measurements (3 transmit × 3 receive antennas), creating a rich spatial representation of the WiFi field.
+</Info>
+
+## Phase and Amplitude Signals
+
+Both phase and amplitude components of WiFi CSI carry complementary information about human pose:
+
+### Phase Component
+- **Sensitivity**: Extremely sensitive to small movements (sub-wavelength precision)
+- **Information**: Captures precise spatial positioning and body orientation
+- **Processing**: Requires careful unwrapping and normalization
+
+### Amplitude Component  
+- **Robustness**: More robust to environmental noise
+- **Information**: Indicates signal attenuation and reflection patterns
+- **Processing**: Normalized across time and space for consistency
+
+<Accordion title="Signal Processing Pipeline">
+The system processes raw WiFi CSI through several stages:
+
+1. **Signal Acquisition**: Capture raw CSI from 3×3 antenna array
+2. **Normalization**: Standardize amplitude and phase values
+3. **Feature Extraction**: Flatten spatial dimensions (3×3 → 9)
+4. **Temporal Processing**: Handle time-series data for motion tracking
+
+```python
+# From CNN_RNN.py - Data normalization
+def normalize_data(data_1):
+    # data(ndarray)=>data_norm(ndarray): [6,121,T]=>[6,121,T]
+    data_1_max = np.amax(data_1,(0,1),keepdims=True)
+    data_1_min = np.amin(data_1,(0,1),keepdims=True)
+    data_1_max_rep = np.tile(data_1_max,(data_1.shape[0],data_1.shape[1],1))
+    data_1_min_rep = np.tile(data_1_min,(data_1.shape[0],data_1.shape[1],1))
+    data_1_norm = (data_1 - data_1_min_rep) / (data_1_max_rep - data_1_min_rep + sys.float_info.min)
+    return data_1_norm
+```
+</Accordion>
+
+## Why WiFi for Pose Estimation?
+
+WiFi-based sensing offers several compelling advantages over traditional sensing modalities:
+
+### Advantages Over Camera-Based Systems
+
+<CardGroup cols={2}>
+  <Card title="Privacy Preservation" icon="shield-check">
+    No visual data is captured, addressing privacy concerns in sensitive environments like homes and hospitals
+  </Card>
+  <Card title="Occlusion Robustness" icon="eye-slash">
+    WiFi signals penetrate walls and furniture, enabling pose estimation even when subjects are partially occluded
+  </Card>
+  <Card title="Lighting Independence" icon="sun">
+    Works equally well in complete darkness or bright sunlight
+  </Card>
+  <Card title="Low Cost" icon="dollar-sign">
+    Leverages existing WiFi infrastructure without additional hardware
+  </Card>
+</CardGroup>
+
+### Comparison with Other Sensing Modalities
+
+| Modality | Privacy | Cost | Occlusion Handling | Power Consumption |
+|----------|---------|------|-------------------|-------------------|
+| **WiFi** | ✅ High | 💰 Low | ✅ Excellent | ⚡ Low |
+| **RGB Camera** | ❌ Low | 💰 Low | ❌ Poor | ⚡ Medium |
+| **LiDAR** | 🟡 Medium | 💰💰💰 High | ✅ Good | ⚡⚡ High |
+| **Radar** | ✅ High | 💰💰 Medium | ✅ Good | ⚡⚡ Medium |
+
+<Note>
+While WiFi sensing provides excellent privacy and occlusion handling, it currently achieves lower spatial resolution compared to camera-based systems. However, the performance gap is narrowing with advanced deep learning techniques.
+</Note>
+
+## Key Technical Insights
+
+### Multi-Subject Detection
+The system can estimate dense pose for **multiple subjects simultaneously** by analyzing overlapping signal patterns and separating contributions from different individuals.
+
+### Temporal Consistency
+By processing WiFi signals over time, the system achieves temporal consistency in pose estimates, essential for tracking dynamic human movements.
+
+### Domain Adaptation
+The adversarial training approach (see `Adversarial.py:120-154`) enables the model to generalize across different environments and WiFi antenna placements.
+
+## Real-World Applications
+
+<CardGroup cols={3}>
+  <Card title="Smart Homes" icon="home">
+    Activity monitoring and fall detection without compromising privacy
+  </Card>
+  <Card title="Healthcare" icon="heart-pulse">
+    Patient monitoring in hospitals and elderly care facilities
+  </Card>
+  <Card title="Security" icon="shield">
+    Intrusion detection and occupancy sensing
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+Now that you understand WiFi sensing fundamentals, explore:
+
+- [Architecture Overview](/concepts/architecture-overview) - Learn about the system's neural network architecture
+- [Modality Translation](/concepts/modality-translation) - Discover how WiFi signals map to dense pose coordinates

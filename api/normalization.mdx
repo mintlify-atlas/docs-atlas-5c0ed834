@@ -1,0 +1,155 @@
+---
+title: 'normalize_data'
+description: 'Min-max normalization for WiFi CSI doppler spectrum data'
+icon: 'waveform'
+---
+
+## Overview
+
+The `normalize_data` function applies min-max normalization to WiFi CSI doppler spectrum data, scaling values to the range [0, 1]. This preprocessing step is essential for stable neural network training.
+
+## Function Signature
+
+```python
+def normalize_data(data_1)
+```
+
+## Parameters
+
+<ParamField path="data_1" type="ndarray" required>
+  Input doppler spectrum data with shape `[6, 121, T]` where:
+  - `6`: Number of WiFi antennas/subcarriers
+  - `121`: Number of frequency bins
+  - `T`: Number of time steps (variable length)
+</ParamField>
+
+## Return Value
+
+<ResponseField name="data_1_norm" type="ndarray">
+  Normalized data with the same shape as input `[6, 121, T]`. All values are scaled to the range [0, 1] using min-max normalization applied per time step.
+</ResponseField>
+
+## Implementation Details
+
+The normalization process follows these steps:
+
+1. **Compute Min/Max**: Calculate minimum and maximum values across antenna and frequency dimensions for each time step
+   ```python
+   data_1_max = np.amax(data_1, (0,1), keepdims=True)  # [6,121,T] => [1,1,T]
+   data_1_min = np.amin(data_1, (0,1), keepdims=True)  # [6,121,T] => [1,1,T]
+   ```
+
+2. **Broadcast**: Replicate min/max values to match input shape
+   ```python
+   data_1_max_rep = np.tile(data_1_max, (data_1.shape[0], data_1.shape[1], 1))
+   data_1_min_rep = np.tile(data_1_min, (data_1.shape[0], data_1.shape[1], 1))
+   ```
+
+3. **Normalize**: Apply min-max scaling with epsilon for numerical stability
+   ```python
+   data_1_norm = (data_1 - data_1_min_rep) / (data_1_max_rep - data_1_min_rep + sys.float_info.min)
+   ```
+
+<Note>
+The function adds `sys.float_info.min` (smallest positive float) to the denominator to prevent division by zero when max equals min.
+</Note>
+
+## Algorithm
+
+The normalization uses the standard min-max scaling formula:
+
+```
+data_norm = (data - min) / (max - min + ε)
+```
+
+Where:
+- `min` and `max` are computed per time step across all antennas and frequencies
+- `ε` (epsilon) is `sys.float_info.min` for numerical stability
+
+## Usage Examples
+
+### Basic Normalization
+
+```python
+import numpy as np
+from Deep_Learning.CNN_RNN import normalize_data
+
+# Sample doppler spectrum data
+data = np.random.randn(6, 121, 50)  # 6 antennas, 121 freq bins, 50 time steps
+
+# Normalize the data
+data_normalized = normalize_data(data)
+
+print(f'Original range: [{data.min():.2f}, {data.max():.2f}]')
+print(f'Normalized range: [{data_normalized.min():.2f}, {data_normalized.max():.2f}]')
+```
+
+### Within Data Loading Pipeline
+
+```python
+import scipy.io as scio
+
+# Load raw data from MATLAB file
+data_raw = scio.loadmat('sample.mat')['doppler_spectrum']  # [6,121,T]
+
+# Apply downsampling
+data_downsampled = data_raw[:,:,0::10]
+
+# Normalize
+data_normalized = normalize_data(data_downsampled)
+
+# Continue with further processing...
+```
+
+### Batch Processing
+
+```python
+import os
+
+normalized_samples = []
+
+for file in os.listdir(data_dir):
+    data = scio.loadmat(file)['doppler_spectrum']
+    data_norm = normalize_data(data)
+    normalized_samples.append(data_norm)
+```
+
+## Technical Notes
+
+### Per-Time-Step Normalization
+
+The function normalizes each time step independently by computing min/max across the spatial dimensions (antennas × frequencies) but maintaining separate statistics for each time step. This approach:
+
+- Preserves temporal dynamics in the signal
+- Ensures each time step has similar value ranges
+- Helps the model learn temporal patterns effectively
+
+### Numerical Stability
+
+The addition of `sys.float_info.min` (approximately `2.22e-308` on most systems) prevents:
+- Division by zero when all values in a time step are identical
+- NaN or infinity values in the output
+- Numerical instability in edge cases
+
+## Integration with Pipeline
+
+The `normalize_data` function is automatically called within the `load_data` function during the data loading pipeline:
+
+```python
+# Inside load_data function
+data_1 = scio.loadmat(file_path)['doppler_spectrum']
+data_1 = data_1[:,:,0::10]  # Downsample
+data_normed_1 = normalize_data(data_1)  # Normalize
+```
+
+## Performance Considerations
+
+- **Memory Efficient**: Uses NumPy broadcasting to avoid unnecessary copies
+- **Vectorized**: All operations are vectorized using NumPy for fast computation
+- **In-Place Compatible**: Returns new array without modifying input
+
+## See Also
+
+- [load_data](/api/data-loading) - Main data loading function that uses normalization
+- [zero_padding](/api/preprocessing#zero-padding) - Padding function applied after normalization
+- [preprocessing](/api/preprocessing) - Other preprocessing utilities

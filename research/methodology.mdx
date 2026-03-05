@@ -1,0 +1,269 @@
+---
+title: 'Research Methodology'
+description: 'Experimental design and evaluation approach for WiFi-based dense pose estimation'
+---
+
+## Research Approach
+
+This research explores the use of WiFi signals combined with deep learning architectures to estimate dense human pose correspondence. The approach leverages WiFi antennas as 1D sensors to overcome limitations of traditional RGB cameras, LiDAR, and radar systems.
+
+<CardGroup cols={2}>
+  <Card title="Privacy-Preserving" icon="shield">
+    WiFi signals provide human sensing without capturing visual data, addressing privacy concerns in non-public areas
+  </Card>
+  <Card title="Cost-Effective" icon="dollar-sign">
+    Uses standard WiFi antennas instead of expensive specialized hardware like LiDAR or radar
+  </Card>
+  <Card title="Robust to Conditions" icon="cloud">
+    Not affected by occlusion, lighting conditions, or environmental factors that impact cameras
+  </Card>
+  <Card title="Multi-Subject" icon="users">
+    Capable of detecting and estimating dense pose for multiple subjects simultaneously
+  </Card>
+</CardGroup>
+
+## Data Collection
+
+The experimental dataset was collected using WiFi signals across multiple dimensions:
+
+### Signal Properties
+
+The system captures two key WiFi signal characteristics:
+
+- **Amplitude**: The strength of the WiFi signal (implemented in `Modaility_Translation_Network.py:24-26`)
+- **Phase**: The phase shift of the WiFi signal (implemented in `Modaility_Translation_Network.py:24-26`)
+
+<Info>
+  WiFi signals are processed as doppler spectrum data with shape `[6, 121, T]` representing 6 antennas, 121 frequency bins, and T time steps.
+</Info>
+
+### Dataset Structure
+
+The data collection encompasses:
+
+<Accordion title="Motion Types">
+  The dataset includes 6 different motion types, as defined in `Deep Learning/CNN_RNN.py:19-20`:
+  ```python
+  ALL_MOTION = [1,2,3,4,5,6]
+  N_MOTION = len(ALL_MOTION)
+  ```
+  Each motion represents different human activities captured via WiFi signals.
+</Accordion>
+
+<Accordion title="Location Variation">
+  Data was collected across 5 different locations (`Deep Learning/Adversarial.py:22`):
+  ```python
+  N_LOCATION = 5
+  ```
+  This enables the model to learn location-invariant features through domain adaptation.
+</Accordion>
+
+<Accordion title="Subject Variation">
+  The dataset includes multiple subjects performing the same motions at different locations and orientations, enabling multi-subject detection capabilities.
+</Accordion>
+
+### Data Preprocessing
+
+Several preprocessing steps are applied to the raw WiFi data:
+
+1. **Downsampling** (`Deep Learning/CNN_RNN.py:68`): Reduces temporal resolution by a factor of 10
+   ```python
+   data_1 = data_1[:,:,0::10]
+   ```
+
+2. **Normalization** (`Deep Learning/CNN_RNN.py:28-35`): Min-max normalization applied per sample
+   ```python
+   data_1_norm = (data_1 - data_1_min_rep) / (data_1_max_rep - data_1_min_rep + sys.float_info.min)
+   ```
+
+3. **Zero Padding** (`Deep Learning/CNN_RNN.py:37-43`): Ensures all sequences have uniform length T_MAX
+
+4. **Tensor Reshaping**: Converts data from `[N, 6, 121, T_MAX]` to `[N, T_MAX, 6, 121, 1]` for temporal processing
+
+## Neural Network Architecture
+
+### Modality Translation Network
+
+The system uses separate Multi-Layer Perceptrons (MLPs) to map WiFi signal features to a latent space (`Modaility_Translation_Network.py:6-17`):
+
+```python
+class MLP(nn.Module):
+    def __init__(self, input_size, hidden_size, output_size):
+        super(MLP, self).__init__()
+        self.fc1 = nn.Linear(input_size, hidden_size)
+        self.relu = nn.ReLU()
+        self.fc2 = nn.Linear(hidden_size, output_size)
+```
+
+<Note>
+  **Architecture Parameters** (`Modaility_Translation_Network.py:19-22`):
+  - Input size: 9 (flattened 3x3 CSI data)
+  - Hidden layer: 64 units
+  - Output size: 32 (latent space dimension)
+</Note>
+
+### CNN-Based Classification
+
+The baseline model uses 3D Convolutional Neural Networks for spatiotemporal feature extraction (`Deep Learning/CNN_RNN.py:100-136`):
+
+- **3D Convolution**: Processes temporal and spatial dimensions simultaneously
+  - Kernel size: (5, 3, 6)
+  - 16 filters
+- **3D Max Pooling**: Pool size (2, 2, 2)
+- **Dense Layers**: 256 → 128 → n_class units
+- **Dropout**: 0.5 ratio for regularization
+
+### CNN-RNN with Domain Adaptation
+
+The advanced model combines CNN, RNN, and adversarial domain adaptation (`Deep Learning/Adversarial.py:120-154`):
+
+<Accordion title="Feature Extraction (CNN)">
+  - **TimeDistributed Conv2D**: 16 filters, kernel (3, 6)
+  - **TimeDistributed MaxPooling2D**: Pool size (2, 2)
+  - **TimeDistributed Dense Layers**: 2*58*16 → 128 → 64 units
+</Accordion>
+
+<Accordion title="Temporal Modeling (RNN)">
+  - **GRU Layer**: 64 hidden units
+  - Processes temporal sequences to capture motion dynamics
+  - Returns final hidden state for classification
+</Accordion>
+
+<Accordion title="Domain Adaptation (Adversarial)">
+  The model uses adversarial training to learn location-invariant features:
+  
+  - **Label Prediction Branch**: Predicts motion class (64 → 32 → n_class)
+  - **Domain Prediction Branch**: Predicts location (64 → 32 → n_location)
+  - **Adversarial Loss**: Domain loss weighted by -1 to encourage domain-invariant features
+  
+  ```python
+  loss_weights={'name_model_output_label':1, 
+                'name_model_output_domain':-1*loss_weight_domain}
+  ```
+</Accordion>
+
+## Training Configuration
+
+### Hyperparameters
+
+Key training parameters are defined in the codebase:
+
+| Parameter | CNN Model | Adversarial Model | Location |
+|-----------|-----------|-------------------|----------|
+| Epochs | 200 | 100 | `CNN_RNN.py:22`, `Adversarial.py:24` |
+| Batch Size | 32 | 32 | Both files :25 |
+| Learning Rate | 0.001 | 0.001 | Both files :26 |
+| Dropout Ratio | 0.5 | 0.5 | Both files :23 |
+| GRU Hidden Units | 64 | 64 | Both files :24 |
+| Test Split | 10% | 10% | Both files :17-18 |
+
+### Optimization
+
+<CardGroup cols={2}>
+  <Card title="Optimizer">
+    RMSprop optimizer with learning rate 0.001 (`Deep Learning/CNN_RNN.py:132`)
+  </Card>
+  <Card title="Loss Function">
+    Categorical cross-entropy for multi-class classification
+  </Card>
+  <Card title="Training Split">
+    90% training / 10% validation split from training set
+  </Card>
+  <Card title="Data Augmentation">
+    Shuffle enabled during training (`Deep Learning/CNN_RNN.py:172`)
+  </Card>
+</CardGroup>
+
+## Evaluation Methodology
+
+### Train/Test Split
+
+The evaluation uses a holdout test set strategy (`Deep Learning/CNN_RNN.py:17-18, 158`):
+
+```python
+fraction_for_test = 0.1
+[data_train, data_test, label_train, label_test] = train_test_split(data, label, test_size=fraction_for_test)
+```
+
+- **Training**: 90% of the data
+- **Testing**: 10% of the data (completely unseen during training)
+
+### Evaluation Metrics
+
+The system evaluates model performance using multiple metrics:
+
+<Accordion title="Confusion Matrix">
+  Computed using scikit-learn (`Deep Learning/CNN_RNN.py:180-184`):
+  
+  ```python
+  cm = confusion_matrix(label_test, label_test_pred)
+  cm = cm.astype('float')/cm.sum(axis=1)[:, np.newaxis]
+  cm = np.around(cm, decimals=2)
+  ```
+  
+  The confusion matrix is normalized by row to show per-class accuracy and common misclassifications.
+</Accordion>
+
+<Accordion title="Overall Accuracy">
+  Calculated as the percentage of correct predictions (`Deep Learning/CNN_RNN.py:186-188`):
+  
+  ```python
+  test_accuracy = np.sum(label_test == label_test_pred) / (label_test.shape[0])
+  ```
+  
+  This provides a single metric to compare different model architectures.
+</Accordion>
+
+<Accordion title="Per-Output Accuracy (Adversarial Model)">
+  The adversarial model tracks accuracy for both label and domain prediction (`Deep Learning/Adversarial.py:151`):
+  
+  ```python
+  metrics={'name_model_output_label':'accuracy', 
+           'name_model_output_domain':'accuracy'}
+  ```
+</Accordion>
+
+### Testing Procedure
+
+The testing procedure is implemented in both model files:
+
+1. **Prediction**: Generate predictions for test set
+   ```python
+   label_test_pred = model.predict(data_test)
+   label_test_pred = np.argmax(label_test_pred, axis = -1) + 1
+   ```
+
+2. **Evaluation**: Compute confusion matrix and accuracy metrics
+
+3. **Analysis**: Output normalized confusion matrix and overall accuracy
+
+## Domain Adaptation Strategy
+
+One key innovation is the adversarial domain adaptation approach:
+
+<Info>
+  The adversarial model learns features that are **discriminative for motion classification** but **invariant to location changes**, enabling better generalization across different environments.
+</Info>
+
+### Implementation Details
+
+1. **Shared Feature Extractor**: CNN-RNN layers extract common features
+2. **Dual Prediction Heads**: Separate branches for motion and location
+3. **Adversarial Training**: Location prediction receives negative loss weight
+4. **Custom Loss Functions**: Separate loss functions for label and domain (`Deep Learning/Adversarial.py:106-118`)
+
+This approach enables the model to:
+- Recognize motions accurately across different locations
+- Reduce overfitting to specific spatial configurations
+- Improve generalization to new environments
+
+## Comparison with Traditional Approaches
+
+<CardGroup cols={2}>
+  <Card title="vs RGB Cameras" icon="camera">
+    WiFi-based approach is not affected by occlusion, lighting conditions, or privacy concerns
+  </Card>
+  <Card title="vs LiDAR/Radar" icon="radar">
+    Significantly lower cost and power consumption while maintaining comparable performance
+  </Card>
+</CardGroup>

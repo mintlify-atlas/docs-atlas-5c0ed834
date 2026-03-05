@@ -1,0 +1,386 @@
+---
+title: 'Data Preprocessing'
+description: 'Learn how to prepare WiFi CSI data for DensePose training and inference'
+icon: 'filter'
+---
+
+## Overview
+
+Data preprocessing is a critical step in the DensePose from WiFi pipeline. Raw WiFi Channel State Information (CSI) data must be normalized, padded, and formatted correctly before being fed into the deep learning models.
+
+## Data Format
+
+The preprocessing pipeline transforms raw CSI data into a standardized format:
+
+```
+Input:  Doppler spectrum [6, 121, T] (variable T)
+Output: Processed data [N, T_MAX, 6, 121, 1]
+```
+
+Where:
+- **N**: Number of samples in the dataset
+- **T_MAX**: Maximum time steps (dynamically determined)
+- **6**: Number of WiFi antennas
+- **121**: Number of frequency bins (subcarriers)
+- **1**: Channel dimension
+
+## Core Preprocessing Functions
+
+### 1. Load Data
+
+The `load_data()` function reads `.mat` files containing Doppler spectrum data and extracts labels from filenames.
+
+```python
+def load_data(path_to_data):
+    global T_MAX
+    data = []
+    label = []
+    
+    for data_root, data_dirs, data_files in os.walk(path_to_data):
+        for data_file_name in data_files:
+            file_path = os.path.join(data_root, data_file_name)
+            try:
+                # Load Doppler spectrum from .mat file
+                data_1 = scio.loadmat(file_path)['doppler_spectrum']  # [6,121,T]
+                
+                # Extract metadata from filename
+                label_1 = int(data_file_name.split('-')[1])
+                location = int(data_file_name.split('-')[2])
+                orientation = int(data_file_name.split('-')[3])
+                repetition = int(data_file_name.split('-')[4])
+                
+                # Downsample temporal dimension
+                data_1 = data_1[:,:,0::10]
+                
+                # Filter by motion class
+                if (label_1 not in ALL_MOTION):
+                    continue
+                
+                # Normalize the data
+                data_normed_1 = normalize_data(data_1)
+                
+                # Update T_MAX to accommodate longest sequence
+                if T_MAX < np.array(data_1).shape[2]:
+                    T_MAX = np.array(data_1).shape[2]
+                    
+            except Exception:
+                continue
+            
+            # Save to lists
+            data.append(data_normed_1.tolist())
+            label.append(label_1)
+    
+    # Zero-padding to uniform length
+    data = zero_padding(data, T_MAX)
+    
+    # Swap axes to [N, T_MAX, 6, 121]
+    data = np.swapaxes(np.swapaxes(data, 1, 3), 2, 3)
+    
+    # Add channel dimension [N, T_MAX, 6, 121, 1]
+    data = np.expand_dims(data, axis=-1)
+    
+    # Convert label to ndarray
+    label = np.array(label)
+    
+    return data, label
+```
+
+<Note>
+  The function automatically determines `T_MAX` by finding the longest sequence in the dataset.
+</Note>
+
+### 2. Normalize Data
+
+The `normalize_data()` function performs min-max normalization to scale all values between 0 and 1.
+
+```python
+def normalize_data(data_1):
+    # data(ndarray)=>data_norm(ndarray): [6,121,T]=>[6,121,T]
+    
+    # Find max and min values across antennas and frequency bins
+    data_1_max = np.amax(data_1, (0,1), keepdims=True)  # [6,121,T]=>[1,1,T]
+    data_1_min = np.amin(data_1, (0,1), keepdims=True)  # [6,121,T]=>[1,1,T]
+    
+    # Broadcast to original shape
+    data_1_max_rep = np.tile(data_1_max, (data_1.shape[0], data_1.shape[1], 1))
+    data_1_min_rep = np.tile(data_1_min, (data_1.shape[0], data_1.shape[1], 1))
+    
+    # Min-max normalization
+    data_1_norm = (data_1 - data_1_min_rep) / (data_1_max_rep - data_1_min_rep + sys.float_info.min)
+    
+    return data_1_norm
+```
+
+<CodeGroup>
+```python Before Normalization
+# Raw CSI values can vary significantly
+data = [[-45.2, -38.7, -52.1, ...],
+        [-41.3, -49.8, -36.5, ...],
+        ...]
+```
+
+```python After Normalization
+# All values scaled to [0, 1]
+data_norm = [[0.234, 0.567, 0.123, ...],
+             [0.345, 0.089, 0.678, ...],
+             ...]
+```
+</CodeGroup>
+
+**Why normalize?**
+- Ensures all features contribute equally to the model
+- Improves gradient descent convergence
+- Prevents numerical instability
+
+<Tip>
+  A small epsilon (`sys.float_info.min`) is added to the denominator to prevent division by zero.
+</Tip>
+
+### 3. Zero Padding
+
+The `zero_padding()` function pads shorter sequences to match the maximum length.
+
+```python
+def zero_padding(data, T_MAX):
+    # data(list)=>data_pad(ndarray): [6,121,T1/T2/...]=>[6,121,T_MAX]
+    data_pad = []
+    
+    for i in range(len(data)):
+        t = np.array(data[i]).shape[2]
+        
+        # Pad at the beginning (left side) with zeros
+        data_pad.append(
+            np.pad(data[i], ((0,0), (0,0), (T_MAX - t, 0)),
+                  'constant', constant_values=0).tolist()
+        )
+    
+    return np.array(data_pad)
+```
+
+**Example:**
+
+```python
+# Before padding
+sequence_1: [6, 121, 45]  # 45 time steps
+sequence_2: [6, 121, 60]  # 60 time steps
+T_MAX = 60
+
+# After padding
+sequence_1: [6, 121, 60]  # Padded with 15 zeros at the start
+sequence_2: [6, 121, 60]  # No padding needed
+```
+
+<Warning>
+  Padding is applied at the **beginning** of the sequence (left side), not at the end. This ensures the most recent data is always at the same position.
+</Warning>
+
+### 4. One-Hot Encoding
+
+The `onehot_encoding()` function converts integer labels to categorical format for training.
+
+```python
+def onehot_encoding(label, num_class):
+    # label(ndarray)=>_label(ndarray): [N,]=>[N,num_class]
+    label = np.array(label).astype('int32')
+    label = np.squeeze(label)
+    
+    # Create one-hot encoded vectors
+    _label = np.eye(num_class)[label-1]
+    
+    return _label
+```
+
+**Example:**
+
+<CodeGroup>
+```python Input Labels
+# Integer class labels (1-indexed)
+labels = [1, 3, 2, 1, 6]
+N_MOTION = 6
+```
+
+```python Output One-Hot Vectors
+# One-hot encoded labels
+labels_onehot = [
+    [1, 0, 0, 0, 0, 0],  # Class 1
+    [0, 0, 1, 0, 0, 0],  # Class 3
+    [0, 1, 0, 0, 0, 0],  # Class 2
+    [1, 0, 0, 0, 0, 0],  # Class 1
+    [0, 0, 0, 0, 0, 1],  # Class 6
+]
+```
+</CodeGroup>
+
+<Note>
+  Labels are 1-indexed in the data files, so the function subtracts 1 before creating the one-hot encoding.
+</Note>
+
+## Complete Preprocessing Pipeline
+
+<Steps>
+  <Step title="Load raw CSI data">
+    Read `.mat` files containing Doppler spectrum data:
+    ```python
+    data, label = load_data(data_dir)
+    print(f'Loaded {label.shape[0]} samples')
+    ```
+  </Step>
+
+  <Step title="Split dataset">
+    Divide data into training and testing sets:
+    ```python
+    from sklearn.model_selection import train_test_split
+    
+    [data_train, data_test, label_train, label_test] = train_test_split(
+        data, label, test_size=0.1
+    )
+    ```
+  </Step>
+
+  <Step title="One-hot encode labels">
+    Convert training labels to categorical format:
+    ```python
+    label_train = onehot_encoding(label_train, N_MOTION)
+    # Test labels remain as integers for evaluation
+    ```
+  </Step>
+
+  <Step title="Feed to model">
+    Use the preprocessed data for training:
+    ```python
+    model.fit(
+        {'name_model_input': data_train},
+        {'name_model_output': label_train},
+        batch_size=32,
+        epochs=200,
+        validation_split=0.1
+    )
+    ```
+  </Step>
+</Steps>
+
+## Adversarial Model Preprocessing
+
+For the adversarial model, additional domain information is extracted:
+
+```python
+def load_data(path_to_data):
+    global T_MAX
+    data = []
+    label = []
+    domain = []  # Additional domain labels
+    
+    for data_root, data_dirs, data_files in os.walk(path_to_data):
+        for data_file_name in data_files:
+            file_path = os.path.join(data_root, data_file_name)
+            try:
+                data_1 = scio.loadmat(file_path)['doppler_spectrum']
+                label_1 = int(data_file_name.split('-')[1])
+                location_1 = int(data_file_name.split('-')[2])  # Domain label
+                
+                # ... (preprocessing steps)
+                
+                data.append(data_normed_1.tolist())
+                label.append(label_1)
+                domain.append(location_1)  # Save domain information
+                
+            except Exception:
+                continue
+    
+    # ... (padding and reshaping)
+    
+    return data, label, domain
+```
+
+The domain labels are then one-hot encoded separately:
+
+```python
+label_train = onehot_encoding(label_train, N_MOTION)
+domain_train = onehot_encoding(domain_train, N_LOCATION)
+```
+
+## Data Dimensions Throughout Pipeline
+
+```mermaid
+graph LR
+    A[Raw .mat file<br/>6 x 121 x T] --> B[Downsample<br/>6 x 121 x T/10]
+    B --> C[Normalize<br/>6 x 121 x T/10]
+    C --> D[Zero Pad<br/>6 x 121 x T_MAX]
+    D --> E[Swap Axes<br/>T_MAX x 6 x 121]
+    E --> F[Batch & Channel<br/>N x T_MAX x 6 x 121 x 1]
+```
+
+## Filename Convention
+
+Data files follow this naming pattern:
+
+```
+<prefix>-<motion>-<location>-<orientation>-<repetition>.mat
+```
+
+**Example:** `sample-3-2-1-1.mat`
+- Motion class: 3
+- Location: 2
+- Orientation: 1
+- Repetition: 1
+
+## Configuration Parameters
+
+```python
+# Data selection
+ALL_MOTION = [1, 2, 3, 4, 5, 6]  # Which motion classes to include
+N_MOTION = len(ALL_MOTION)        # Number of classes
+
+# Downsampling
+data_1 = data_1[:,:,0::10]        # Keep every 10th time step
+
+# Train/test split
+fraction_for_test = 0.1           # 10% for testing
+```
+
+<Tip>
+  Downsampling by a factor of 10 reduces computational requirements while retaining essential temporal patterns.
+</Tip>
+
+## Memory Considerations
+
+The final data tensor can be large:
+
+```python
+# Example calculation
+N = 1000 samples
+T_MAX = 60 time steps
+Shape = [1000, 60, 6, 121, 1]
+Memory = 1000 * 60 * 6 * 121 * 1 * 4 bytes (float32)
+       ≈ 175 MB per dataset
+```
+
+<Warning>
+  Large datasets may require:
+  - Data generators for batch loading
+  - Reduced batch sizes
+  - GPU memory optimization
+</Warning>
+
+## Validation and Debugging
+
+After preprocessing, always verify your data:
+
+```python
+# Check shapes
+print(f'Data shape: {data.shape}')      # Should be [N, T_MAX, 6, 121, 1]
+print(f'Label shape: {label.shape}')    # Should be [N,] or [N, N_MOTION]
+
+# Check value ranges
+print(f'Min value: {np.min(data)}')
+ print(f'Max value: {np.max(data)}')     # Should be in [0, 1] after normalization
+
+# Check for NaN or Inf
+print(f'Contains NaN: {np.isnan(data).any()}')
+print(f'Contains Inf: {np.isinf(data).any()}')
+```
+
+## Next Steps
+
+- [Model Training](/usage/training) - Train models with preprocessed data
+- [Inference](/usage/inference) - Use preprocessed data for predictions

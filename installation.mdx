@@ -1,0 +1,205 @@
+---
+title: "Installation"
+description: "Set up your environment to run DensePose from WiFi"
+---
+
+## Prerequisites
+
+Before installing DensePose from WiFi, ensure you have the following prerequisites:
+
+<CardGroup cols={2}>
+  <Card title="Python 3.8+" icon="python">
+    Python 3.8 or higher is required
+  </Card>
+  <Card title="CUDA-capable GPU" icon="microchip">
+    NVIDIA GPU with CUDA 9.2 or higher (recommended for training)
+  </Card>
+  <Card title="Conda" icon="box">
+    Anaconda or Miniconda for environment management
+  </Card>
+  <Card title="Git" icon="git-alt">
+    Git for cloning the repository
+  </Card>
+</CardGroup>
+
+## Installation Steps
+
+<Steps>
+  <Step title="Clone the Repository">
+    Clone the DensePose from WiFi repository from GitHub:
+
+    ```bash
+    git clone https://github.com/superstar1225/DensePose_from_WiFi.git
+    cd DensePose_from_WiFi
+    ```
+  </Step>
+
+  <Step title="Create Conda Environment">
+    Create a new conda environment with Python 3.8:
+
+    ```bash
+    conda create -y -n densepose-wifi python=3.8
+    conda activate densepose-wifi
+    ```
+
+    <Note>
+      Replace `densepose-wifi` with your preferred environment name if desired.
+    </Note>
+  </Step>
+
+  <Step title="Install PyTorch">
+    Install PyTorch (version 1.6.0 or higher) with CUDA support:
+
+    <CodeGroup>
+    ```bash CUDA 11.3
+    conda install -y pytorch>=1.6.0 torchvision cudatoolkit=11.3 -c pytorch
+    ```
+
+    ```bash CUDA 10.2
+    conda install -y pytorch>=1.6.0 torchvision cudatoolkit=10.2 -c pytorch
+    ```
+
+    ```bash CPU Only
+    conda install -y pytorch>=1.6.0 torchvision cpuonly -c pytorch
+    ```
+    </CodeGroup>
+
+    <Tip>
+      Check your CUDA version with `nvidia-smi` to select the appropriate cudatoolkit version.
+    </Tip>
+  </Step>
+
+  <Step title="Install TensorFlow and Keras">
+    The project uses TensorFlow and Keras for the CNN-RNN and adversarial models:
+
+    ```bash
+    pip install tensorflow>=2.0.0
+    pip install keras>=2.3.0
+    ```
+
+    <Note>
+      TensorFlow 2.x includes Keras by default, but you may need to install it separately for compatibility.
+    </Note>
+  </Step>
+
+  <Step title="Install Additional Dependencies">
+    Install other required Python packages:
+
+    ```bash
+    pip install scipy numpy scikit-learn
+    ```
+
+    These packages are used for:
+    - **scipy**: Loading `.mat` data files
+    - **numpy**: Numerical computations
+    - **scikit-learn**: Data splitting and evaluation metrics
+  </Step>
+
+  <Step title="Verify Installation">
+    Verify that all dependencies are installed correctly:
+
+    ```python
+    import torch
+    import tensorflow as tf
+    import keras
+    import scipy
+    import numpy as np
+    import sklearn
+
+    print(f"PyTorch version: {torch.__version__}")
+    print(f"TensorFlow version: {tf.__version__}")
+    print(f"Keras version: {keras.__version__}")
+    print(f"CUDA available: {torch.cuda.is_available()}")
+    ```
+
+    Expected output:
+    ```
+    PyTorch version: 1.6.0 (or higher)
+    TensorFlow version: 2.x.x
+    Keras version: 2.x.x
+    CUDA available: True
+    ```
+  </Step>
+</Steps>
+
+## Hardware Requirements
+
+### Minimum Requirements
+- **CPU**: Multi-core processor (Intel i5 or equivalent)
+- **RAM**: 8 GB
+- **Storage**: 2 GB free space
+- **GPU**: Optional for inference
+
+### Recommended Requirements
+- **CPU**: Multi-core processor (Intel i7 or equivalent)
+- **RAM**: 16 GB or more
+- **Storage**: 10 GB free space for datasets
+- **GPU**: NVIDIA GPU with 8 GB+ VRAM (GTX 1080 or better) for training
+
+## GPU Configuration
+
+If you have multiple GPUs, you can specify which GPU to use when running the training scripts:
+
+```bash
+# Use GPU 0
+python "Deep Learning/CNN_RNN.py" 0
+
+# Use GPU 1
+python "Deep Learning/Adversarial.py" 1
+```
+
+The scripts automatically configure TensorFlow to use the specified GPU and enable memory growth to prevent out-of-memory errors.
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="CUDA out of memory error">
+    If you encounter out-of-memory errors during training:
+    
+    1. Reduce the batch size in the Python files (default is 32)
+    2. Use a GPU with more VRAM
+    3. Enable memory growth (already configured in the scripts)
+    4. Use gradient accumulation for larger effective batch sizes
+  </Accordion>
+
+  <Accordion title="Import errors for TensorFlow/Keras">
+    If you see import errors:
+    
+    1. Ensure you're using compatible versions: TensorFlow 2.x and Keras 2.x
+    2. Try reinstalling: `pip install --upgrade tensorflow keras`
+    3. Check for conflicts: `pip list | grep -E "tensorflow|keras"`
+  </Accordion>
+
+  <Accordion title="scipy.io.loadmat fails to load data">
+    If data loading fails:
+    
+    1. Verify the `.mat` files are in the correct format (MATLAB v7.3 or earlier)
+    2. Update scipy: `pip install --upgrade scipy`
+    3. Check file paths in the Python scripts match your data directory
+  </Accordion>
+
+  <Accordion title="Conda environment activation issues">
+    If conda activate doesn't work:
+    
+    1. Initialize conda for your shell: `conda init bash` (or `zsh`, `fish`, etc.)
+    2. Restart your terminal
+    3. Try using `source activate densepose-wifi` instead
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+    Run your first pose estimation example
+  </Card>
+  <Card title="Data Preprocessing" icon="database" href="/usage/data-preprocessing">
+    Learn how to prepare your WiFi signal data
+  </Card>
+  <Card title="Model Training" icon="brain" href="/usage/training">
+    Train models on your own dataset
+  </Card>
+  <Card title="Architecture Overview" icon="sitemap" href="/concepts/architecture-overview">
+    Understand the system architecture
+  </Card>
+</CardGroup>

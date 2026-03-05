@@ -1,0 +1,273 @@
+---
+title: 'Preprocessing Utilities'
+description: 'Zero-padding and one-hot encoding functions for data preprocessing'
+icon: 'gears'
+---
+
+## Overview
+
+This page documents utility functions for preprocessing WiFi CSI data, including zero-padding for sequence alignment and one-hot encoding for label conversion.
+
+---
+
+## zero_padding
+
+### Description
+
+Pads variable-length time series data to a uniform maximum length by adding zeros at the beginning of each sequence. This ensures all samples have consistent dimensions for batch processing in neural networks.
+
+### Function Signature
+
+```python
+def zero_padding(data, T_MAX)
+```
+
+### Parameters
+
+<ParamField path="data" type="list" required>
+  List of data samples, where each sample has shape `[6, 121, Ti]`. Different samples may have different time lengths `T1, T2, T3, ...`
+</ParamField>
+
+<ParamField path="T_MAX" type="int" required>
+  Maximum time length to pad all samples to. Should be greater than or equal to the longest sequence in the data.
+</ParamField>
+
+### Return Value
+
+<ResponseField name="data_pad" type="ndarray">
+  Padded data array with shape `[N, 6, 121, T_MAX]` where all samples now have uniform time length. Zeros are prepended to shorter sequences.
+</ResponseField>
+
+### Implementation Details
+
+The function pads each sample with zeros at the **beginning** of the time dimension:
+
+```python
+data_pad = []
+for i in range(len(data)):
+    t = np.array(data[i]).shape[2]
+    data_pad.append(
+        np.pad(data[i], ((0,0),(0,0),(T_MAX - t,0)), 
+               'constant', constant_values=0).tolist()
+    )
+return np.array(data_pad)
+```
+
+<Note>
+Padding is applied at the **start** of the time dimension `(T_MAX - t, 0)`, not the end. This means newer data points are preserved at the end of the sequence, which can be important for temporal models.
+</Note>
+
+### Usage Examples
+
+#### Basic Padding
+
+```python
+import numpy as np
+from Deep_Learning.CNN_RNN import zero_padding
+
+# Create samples with different time lengths
+sample1 = np.random.randn(6, 121, 30)  # 30 time steps
+sample2 = np.random.randn(6, 121, 45)  # 45 time steps
+sample3 = np.random.randn(6, 121, 40)  # 40 time steps
+
+data = [sample1, sample2, sample3]
+T_MAX = 50  # Pad to 50 time steps
+
+# Apply padding
+data_padded = zero_padding(data, T_MAX)
+
+print(f'Padded shape: {data_padded.shape}')  # (3, 6, 121, 50)
+```
+
+#### Within Data Loading Pipeline
+
+```python
+# Inside load_data function
+data = []  # List to store variable-length samples
+T_MAX = 0
+
+for file in files:
+    data_1 = load_and_normalize(file)  # Shape: [6, 121, T_i]
+    T_MAX = max(T_MAX, data_1.shape[2])  # Track maximum length
+    data.append(data_1.tolist())
+
+# Pad all samples to T_MAX
+data = zero_padding(data, T_MAX)  # Shape: [N, 6, 121, T_MAX]
+```
+
+### Technical Notes
+
+- **Padding Direction**: Zeros are added at the beginning (left) of the time dimension
+- **Shape Consistency**: All samples in the output have identical dimensions
+- **Batch Processing**: Required for efficient batched training in deep learning frameworks
+
+---
+
+## onehot_encoding
+
+### Description
+
+Converts integer class labels to one-hot encoded vectors for categorical cross-entropy loss in neural network training.
+
+### Function Signature
+
+```python
+def onehot_encoding(label, num_class)
+```
+
+### Parameters
+
+<ParamField path="label" type="ndarray" required>
+  Integer labels with shape `[N,]` or `[N, 1]`. Labels should be in the range `[1, num_class]` (1-indexed).
+</ParamField>
+
+<ParamField path="num_class" type="int" required>
+  Number of classes in the classification problem. Determines the size of the one-hot vectors.
+</ParamField>
+
+### Return Value
+
+<ResponseField name="_label" type="ndarray">
+  One-hot encoded labels with shape `[N, num_class]`. Each row contains a single 1 at the class index and 0s elsewhere.
+</ResponseField>
+
+### Implementation Details
+
+The function uses NumPy's advanced indexing to create one-hot vectors:
+
+```python
+label = np.array(label).astype('int32')
+label = np.squeeze(label)
+_label = np.eye(num_class)[label-1]  # Subtract 1 for 0-indexing
+return _label
+```
+
+<Note>
+The function assumes **1-indexed labels** (e.g., labels 1, 2, 3 for 3 classes). It subtracts 1 to convert to 0-indexed for NumPy array indexing.
+</Note>
+
+### Usage Examples
+
+#### Basic Encoding
+
+```python
+import numpy as np
+from Deep_Learning.CNN_RNN import onehot_encoding
+
+# Integer labels (1-indexed)
+labels = np.array([1, 2, 3, 1, 2])
+num_classes = 3
+
+# Convert to one-hot
+labels_onehot = onehot_encoding(labels, num_classes)
+
+print(labels_onehot)
+# [[1. 0. 0.]
+#  [0. 1. 0.]
+#  [0. 0. 1.]
+#  [1. 0. 0.]
+#  [0. 1. 0.]]
+```
+
+#### In Training Pipeline
+
+```python
+from sklearn.model_selection import train_test_split
+
+# Load data
+data, label = load_data(data_dir)
+
+# Split train/test
+data_train, data_test, label_train, label_test = train_test_split(
+    data, label, test_size=0.1
+)
+
+# One-hot encode ONLY training labels
+N_MOTION = 6
+label_train = onehot_encoding(label_train, N_MOTION)
+
+# Train model with one-hot labels
+model.fit(data_train, label_train, epochs=100)
+
+# Test labels remain as integers for evaluation
+predictions = model.predict(data_test)
+predictions_int = np.argmax(predictions, axis=-1) + 1  # Convert back to 1-indexed
+```
+
+#### Multi-Output Encoding
+
+```python
+# For adversarial training with label and domain
+N_MOTION = 6
+N_LOCATION = 5
+
+# Encode both outputs
+label_train = onehot_encoding(label_train, N_MOTION)
+domain_train = onehot_encoding(domain_train, N_LOCATION)
+
+# Train multi-output model
+model.fit(
+    {'name_model_input': data_train},
+    {'name_model_output_label': label_train, 
+     'name_model_output_domain': domain_train}
+)
+```
+
+### Technical Notes
+
+#### Label Indexing
+
+The function expects 1-indexed labels (starting from 1) because the source data uses this convention:
+
+- Motion labels: 1, 2, 3, 4, 5, 6
+- Location labels: 1, 2, 3, 4, 5
+
+The function converts these to 0-indexed for NumPy by subtracting 1.
+
+#### Identity Matrix Method
+
+The implementation uses `np.eye(num_class)` to create an identity matrix, then indexes it with the label array:
+
+```python
+np.eye(3)         # Creates 3×3 identity matrix
+# [[1. 0. 0.]
+#  [0. 1. 0.]
+#  [0. 0. 1.]]
+
+np.eye(3)[[0,1,2,0,1]]  # Index with label array
+# Returns one-hot encoded vectors
+```
+
+This approach is concise and efficient for one-hot encoding.
+
+---
+
+## Pipeline Integration
+
+These preprocessing functions are used together in the complete data pipeline:
+
+```python
+# 1. Load and normalize data
+data, label = load_data(data_dir)
+# - Automatically applies normalize_data() internally
+# - Automatically applies zero_padding() internally
+
+# 2. Split data
+data_train, data_test, label_train, label_test = train_test_split(
+    data, label, test_size=0.1
+)
+
+# 3. One-hot encode training labels
+label_train = onehot_encoding(label_train, N_MOTION)
+
+# 4. Train model
+model.fit(data_train, label_train)
+
+# 5. Predict (no encoding needed for test labels)
+predictions = model.predict(data_test)
+```
+
+## See Also
+
+- [load_data](/api/data-loading) - Main data loading function that uses these utilities
+- [normalize_data](/api/normalization) - Data normalization function

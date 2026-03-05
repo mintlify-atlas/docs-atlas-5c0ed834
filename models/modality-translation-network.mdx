@@ -1,0 +1,299 @@
+---
+title: 'Modality Translation Network (MLP)'
+description: 'Multi-Layer Perceptron architecture for translating WiFi CSI amplitude and phase to a shared latent space'
+---
+
+## Overview
+
+The Modality Translation Network uses parallel Multi-Layer Perceptrons (MLPs) to transform WiFi Channel State Information (CSI) amplitude and phase data into a unified latent space representation. This approach enables effective feature learning from the complex-valued CSI signals.
+
+## Architecture Overview
+
+The network consists of two parallel MLPs processing different CSI modalities:
+
+1. **Amplitude MLP**: Processes CSI amplitude information
+2. **Phase MLP**: Processes CSI phase information
+
+Both networks map their inputs to a shared **CSI latent space** of dimension 32.
+
+## MLP Class Definition
+
+```python
+class MLP(nn.Module):
+    def __init__(self, input_size, hidden_size, output_size):
+        super(MLP, self).__init__()
+        self.fc1 = nn.Linear(input_size, hidden_size)
+        self.relu = nn.ReLU()
+        self.fc2 = nn.Linear(hidden_size, output_size)
+    
+    def forward(self, x):
+        x = self.fc1(x)
+        x = self.relu(x)
+        x = self.fc2(x)
+        return x
+```
+
+### Layer Structure
+
+<ParamField path="fc1" type="nn.Linear">
+  First fully connected layer: `input_size → hidden_size`
+  - Transforms flattened CSI data to hidden representation
+</ParamField>
+
+<ParamField path="relu" type="nn.ReLU">
+  ReLU activation function
+  - Introduces non-linearity between layers
+  - Enables learning of complex patterns
+</ParamField>
+
+<ParamField path="fc2" type="nn.Linear">
+  Second fully connected layer: `hidden_size → output_size`
+  - Projects to CSI latent space
+  - No activation (linear projection)
+</ParamField>
+
+## Network Configuration
+
+### Architecture Parameters
+
+<ParamField path="input_size" type="integer" default="9">
+  Flattened CSI matrix size (3 × 3)
+  - Represents spatial CSI measurements
+</ParamField>
+
+<ParamField path="hidden_size" type="integer" default="64">
+  Number of neurons in hidden layer
+  - Controls model capacity
+</ParamField>
+
+<ParamField path="output_size" type="integer" default="32">
+  Latent space dimensionality
+  - Shared embedding space for amplitude and phase
+</ParamField>
+
+### Model Instantiation
+
+```python
+# Create parallel MLPs for amplitude and phase
+amplitude_mlp = MLP(input_size=9, hidden_size=64, output_size=32)
+phase_mlp = MLP(input_size=9, hidden_size=64, output_size=32)
+```
+
+<Note>
+  Both MLPs share the **same architecture** but have **separate parameters**, allowing them to learn modality-specific transformations.
+</Note>
+
+## Training Configuration
+
+### Loss Function and Optimizers
+
+<CodeGroup>
+
+```python Loss Function
+# Mean Squared Error for feature reconstruction
+criterion = nn.MSELoss()
+```
+
+```python Optimizers
+# Separate Adam optimizers for each MLP
+optimizer_amplitude = optim.Adam(amplitude_mlp.parameters(), lr=0.001)
+optimizer_phase = optim.Adam(phase_mlp.parameters(), lr=0.001)
+```
+
+</CodeGroup>
+
+<ParamField path="criterion" type="nn.MSELoss">
+  Mean Squared Error loss
+  - Measures reconstruction quality in latent space
+</ParamField>
+
+<ParamField path="learning_rate" type="float" default="0.001">
+  Adam optimizer learning rate
+  - Applied independently to each MLP
+</ParamField>
+
+## Data Preprocessing
+
+### Input Preparation
+
+```python
+# Flatten 3x3 CSI matrices to vectors
+amplitude_flattened = amplitude_tensor.view(-1, input_size)
+phase_flattened = phase_tensor.view(-1, input_size)
+
+# Convert to PyTorch tensors
+amplitude_tensor = torch.Tensor(amplitude_flattened)
+phase_tensor = torch.Tensor(phase_flattened)
+```
+
+**Input Format:**
+- Original: `(N, 3, 3)` CSI matrices
+- Flattened: `(N, 9)` vectors
+- `N`: Number of samples
+
+## Training Loop
+
+```python
+num_epochs = 1000
+
+for epoch in range(num_epochs):
+    # Forward pass: compute latent features
+    amplitude_features = amplitude_mlp(amplitude_tensor)
+    phase_features = phase_mlp(phase_tensor)
+    
+    # Compute loss with ground truth
+    # (assumes ground_truth_amplitude and ground_truth_phase are available)
+    
+    # Train amplitude MLP
+    optimizer_amplitude.zero_grad()
+    amplitude_loss = criterion(amplitude_features, ground_truth_amplitude)
+    amplitude_loss.backward()
+    optimizer_amplitude.step()
+    
+    # Train phase MLP
+    optimizer_phase.zero_grad()
+    phase_loss = criterion(phase_features, ground_truth_phase)
+    phase_loss.backward()
+    optimizer_phase.step()
+    
+    # Monitoring
+    if (epoch + 1) % 100 == 0:
+        print(f"Epoch: {epoch+1}, "
+              f"Amplitude Loss: {amplitude_loss.item()}, "
+              f"Phase Loss: {phase_loss.item()}")
+```
+
+### Training Process
+
+<Accordion title="Step-by-Step Training">
+
+**1. Forward Pass:**
+- Pass amplitude and phase data through respective MLPs
+- Generate latent space features
+
+**2. Loss Computation:**
+- Compare predicted features with ground truth
+- Calculate MSE loss for each modality
+
+**3. Backpropagation (Amplitude):**
+- Zero gradients
+- Compute gradients via backpropagation
+- Update amplitude MLP parameters
+
+**4. Backpropagation (Phase):**
+- Zero gradients
+- Compute gradients via backpropagation
+- Update phase MLP parameters
+
+**5. Monitoring:**
+- Log losses every 100 epochs
+- Track convergence for both modalities
+
+</Accordion>
+
+## CSI Latent Space Concept
+
+The **CSI latent space** is a 32-dimensional embedding where:
+
+- Amplitude and phase information are projected to a common representation
+- Features capture essential WiFi signal characteristics
+- Enables downstream tasks like pose estimation
+- Reduces dimensionality from raw CSI measurements
+
+<Note>
+  The latent space serves as a **modality-agnostic representation** that can be used for various sensing tasks without requiring separate processing pipelines.
+</Note>
+
+## Network Properties
+
+### Advantages
+
+- **Simplicity**: Lightweight architecture with only 2 layers per MLP
+- **Modularity**: Separate processing of amplitude and phase
+- **Flexibility**: Easy to adjust latent space dimensionality
+- **Efficiency**: Fast training and inference
+
+### Architecture Characteristics
+
+<ParamField path="Total Parameters (per MLP)" type="integer">
+  `input_size × hidden_size + hidden_size × output_size + biases`
+  
+  For default configuration:
+  - Layer 1: 9 × 64 + 64 = 640
+  - Layer 2: 64 × 32 + 32 = 2,080
+  - **Total: 2,720 parameters per MLP**
+</ParamField>
+
+## Implementation Framework
+
+The model is implemented in **PyTorch**:
+
+```python
+import torch
+import torch.nn as nn
+import torch.optim as optim
+```
+
+**Key PyTorch Components:**
+- `nn.Module`: Base class for neural network modules
+- `nn.Linear`: Fully connected layer implementation
+- `nn.ReLU`: ReLU activation function
+- `optim.Adam`: Adam optimizer for parameter updates
+- `nn.MSELoss`: Mean squared error loss function
+
+## Usage Example
+
+```python
+# Initialize models
+amplitude_mlp = MLP(input_size=9, hidden_size=64, output_size=32)
+phase_mlp = MLP(input_size=9, hidden_size=64, output_size=32)
+
+# Prepare data
+amplitude_data = torch.randn(100, 9)  # 100 samples, 9 features
+phase_data = torch.randn(100, 9)
+
+# Forward pass
+amplitude_features = amplitude_mlp(amplitude_data)  # (100, 32)
+phase_features = phase_mlp(phase_data)              # (100, 32)
+
+# Combined features for downstream tasks
+combined_features = torch.cat([amplitude_features, phase_features], dim=1)
+# Shape: (100, 64)
+```
+
+## Integration with Pose Estimation
+
+The latent features can be used for downstream tasks:
+
+1. **Feature Extraction**: Extract 32-d features from amplitude and phase
+2. **Feature Fusion**: Concatenate or combine features (64-d total)
+3. **Pose Estimation**: Feed combined features to pose estimation network
+4. **End-to-End Training**: Optionally fine-tune MLPs with pose loss
+
+## Hyperparameter Tuning
+
+<Accordion title="Tunable Parameters">
+
+**Network Architecture:**
+- `hidden_size`: Increase for more capacity (e.g., 128, 256)
+- `output_size`: Adjust latent space dimensionality
+- Add more layers for deeper networks
+
+**Training:**
+- `learning_rate`: Adjust for convergence speed (e.g., 0.0001, 0.01)
+- `num_epochs`: Extend for better convergence
+- `batch_size`: Process data in batches for efficiency
+
+**Regularization:**
+- Add dropout layers to prevent overfitting
+- Apply weight decay in optimizer
+- Use batch normalization for stable training
+
+</Accordion>
+
+## Future Extensions
+
+- **Multi-layer MLPs**: Add more hidden layers for increased expressiveness
+- **Attention Mechanisms**: Weight different CSI components
+- **Cross-Modal Learning**: Enforce similarity constraints between modalities
+- **Contrastive Learning**: Learn discriminative latent representations

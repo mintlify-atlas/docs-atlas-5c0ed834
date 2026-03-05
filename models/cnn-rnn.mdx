@@ -1,0 +1,240 @@
+---
+title: 'CNN+RNN Architecture'
+description: 'Deep learning model combining Convolutional Neural Networks with Recurrent Neural Networks for WiFi-based human pose estimation'
+---
+
+## Overview
+
+The CNN+RNN architecture combines spatial feature extraction through Convolutional Neural Networks with temporal sequence modeling using Gated Recurrent Units (GRU). This hybrid approach processes doppler spectrum data to classify human motions from WiFi signals.
+
+## Architecture Components
+
+### Input Processing
+
+The model accepts doppler spectrum data with the following shape:
+
+<ParamField path="input_shape" type="tuple">
+  `(T_MAX, 6, 121, 1)` where:
+  - `T_MAX`: Maximum time sequence length (dynamically determined from data)
+  - `6`: Number of WiFi antennas
+  - `121`: Doppler frequency bins
+  - `1`: Single channel
+</ParamField>
+
+### Two Architecture Variants
+
+<Accordion title="Variant 1: Pure CNN (Active Implementation)">
+
+The currently active implementation uses a pure CNN architecture:
+
+```python
+# CNN Architecture
+x = Conv3D(16, kernel_size=(5,3,6), activation='relu', 
+           data_format='channels_last', input_shape=input_shape)(model_input)
+x = MaxPooling3D(pool_size=(2,2,2))(x)
+
+x = Flatten()(x)
+x = Dense(256, activation='relu')(x)
+x = Dropout(f_dropout_ratio)(x)
+x = Dense(128, activation='relu')(x)
+x = Dropout(f_dropout_ratio)(x)
+model_output = Dense(n_class, activation='softmax')(x)
+```
+
+**Layer Details:**
+- **Conv3D Layer**: 16 filters with kernel size (5,3,6) for spatiotemporal feature extraction
+- **MaxPooling3D**: Pool size (2,2,2) for dimensionality reduction
+- **Dense Layers**: 256 → 128 → n_class neurons with ReLU activation
+- **Dropout**: Applied between dense layers for regularization
+
+</Accordion>
+
+<Accordion title="Variant 2: CNN+RNN (Commented Implementation)">
+
+The alternative CNN+RNN architecture combines TimeDistributed CNN layers with GRU:
+
+```python
+# CNN+RNN Architecture
+x = TimeDistributed(Conv2D(16, kernel_size=(3,6), activation='relu',
+                           data_format='channels_last'))(model_input)
+x = TimeDistributed(MaxPooling2D(pool_size=(2,2)))(x)
+
+x = TimeDistributed(Flatten())(x)
+x = TimeDistributed(Dense(128, activation='relu'))(x)
+x = TimeDistributed(Dropout(f_dropout_ratio))(x)
+x = TimeDistributed(Dense(64, activation='relu'))(x)
+
+x = GRU(n_gru_hidden_units, return_sequences=False)(x)
+x = Dropout(f_dropout_ratio)(x)
+model_output = Dense(n_class, activation='softmax')(x)
+```
+
+**Layer Details:**
+- **TimeDistributed Conv2D**: Applies 2D convolution to each time step independently
+- **TimeDistributed Dense**: Processes each time step through fully connected layers
+- **GRU Layer**: Captures temporal dependencies with `n_gru_hidden_units` hidden units
+- **Output**: Final classification through softmax activation
+
+</Accordion>
+
+## Hyperparameters
+
+<ParamField path="n_epochs" type="integer" default="200">
+  Number of training epochs
+</ParamField>
+
+<ParamField path="f_dropout_ratio" type="float" default="0.5">
+  Dropout probability for regularization
+</ParamField>
+
+<ParamField path="n_gru_hidden_units" type="integer" default="64">
+  Number of hidden units in GRU layer (for CNN+RNN variant)
+</ParamField>
+
+<ParamField path="n_batch_size" type="integer" default="32">
+  Training batch size
+</ParamField>
+
+<ParamField path="f_learning_rate" type="float" default="0.001">
+  Learning rate for RMSprop optimizer
+</ParamField>
+
+<ParamField path="fraction_for_test" type="float" default="0.1">
+  Fraction of data reserved for testing
+</ParamField>
+
+## Model Assembly
+
+The `assemble_model` function constructs and compiles the neural network:
+
+```python
+def assemble_model(input_shape, n_class):
+    model_input = Input(shape=input_shape, dtype='float32', 
+                       name='name_model_input')
+    
+    # Architecture layers (see variants above)
+    # ...
+    
+    model = Model(inputs=model_input, outputs=model_output)
+    model.compile(
+        optimizer=keras.optimizers.RMSprop(lr=f_learning_rate),
+        loss='categorical_crossentropy',
+        metrics=['accuracy']
+    )
+    return model
+```
+
+<Note>
+  The model uses **categorical crossentropy** loss for multi-class classification and **RMSprop** optimizer for training.
+</Note>
+
+## Training Process
+
+### Data Preprocessing
+
+<CodeGroup>
+
+```python Data Normalization
+def normalize_data(data_1):
+    # Normalize to [0, 1] range per time step
+    data_1_max = np.amax(data_1, (0,1), keepdims=True)
+    data_1_min = np.amin(data_1, (0,1), keepdims=True)
+    data_1_max_rep = np.tile(data_1_max, (data_1.shape[0], data_1.shape[1], 1))
+    data_1_min_rep = np.tile(data_1_min, (data_1.shape[0], data_1.shape[1], 1))
+    data_1_norm = (data_1 - data_1_min_rep) / \
+                  (data_1_max_rep - data_1_min_rep + sys.float_info.min)
+    return data_1_norm
+```
+
+```python Zero Padding
+def zero_padding(data, T_MAX):
+    # Pad sequences to maximum length
+    data_pad = []
+    for i in range(len(data)):
+        t = np.array(data[i]).shape[2]
+        data_pad.append(
+            np.pad(data[i], ((0,0),(0,0),(T_MAX - t,0)), 
+                   'constant', constant_values=0).tolist()
+        )
+    return np.array(data_pad)
+```
+
+```python One-Hot Encoding
+def onehot_encoding(label, num_class):
+    # Convert labels to one-hot vectors
+    label = np.array(label).astype('int32')
+    label = np.squeeze(label)
+    _label = np.eye(num_class)[label-1]
+    return _label
+```
+
+</CodeGroup>
+
+### Training Loop
+
+```python
+# Load and preprocess data
+data, label = load_data(data_dir)
+
+# Split train/test
+[data_train, data_test, label_train, label_test] = \
+    train_test_split(data, label, test_size=fraction_for_test)
+
+# One-hot encode labels
+label_train = onehot_encoding(label_train, N_MOTION)
+
+# Train model
+model = assemble_model(input_shape=(T_MAX, 6, 121, 1), n_class=N_MOTION)
+model.fit(
+    {'name_model_input': data_train},
+    {'name_model_output': label_train},
+    batch_size=n_batch_size,
+    epochs=n_epochs,
+    verbose=1,
+    validation_split=0.1,
+    shuffle=True
+)
+```
+
+## Evaluation
+
+The model is evaluated using:
+
+1. **Prediction**: Argmax of softmax outputs
+2. **Confusion Matrix**: Per-class performance analysis
+3. **Overall Accuracy**: Percentage of correct predictions
+
+```python
+# Testing
+label_test_pred = model.predict(data_test)
+label_test_pred = np.argmax(label_test_pred, axis=-1) + 1
+
+# Confusion matrix
+cm = confusion_matrix(label_test, label_test_pred)
+cm = cm.astype('float') / cm.sum(axis=1)[:, np.newaxis]
+
+# Accuracy
+test_accuracy = np.sum(label_test == label_test_pred) / label_test.shape[0]
+```
+
+## Data Format
+
+**Input**: Doppler spectrum from WiFi CSI
+- Raw shape: `[6, 121, T]` (antennas × frequencies × time)
+- Downsampled by factor of 10
+- Normalized per time step
+- Zero-padded to `T_MAX`
+- Reshaped to: `[N, T_MAX, 6, 121, 1]`
+
+**Output**: Motion classification
+- 6 motion classes (configurable via `ALL_MOTION`)
+- One-hot encoded for training
+- Integer labels for evaluation
+
+## Key Features
+
+- **Flexible Architecture**: Easily switch between CNN and CNN+RNN variants
+- **Temporal Modeling**: GRU captures motion dynamics over time
+- **Regularization**: Dropout layers prevent overfitting
+- **Robust Preprocessing**: Normalization and padding handle variable-length sequences
+- **GPU Support**: Configurable GPU acceleration with TensorFlow

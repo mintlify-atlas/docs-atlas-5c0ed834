@@ -1,0 +1,104 @@
+{
+  "projectType": "ai-ml",
+  "projectName": "DensePose from WiFi",
+  "projectDescription": "Estimate dense human pose correspondence using WiFi signals and deep learning architectures.",
+  "theme": "aspen",
+  "primaryColor": "#6366f1",
+  "lightColor": "#818cf8",
+  "darkColor": "#4f46e5",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "introduction",
+              "how-it-works"
+            ]
+          },
+          {
+            "group": "Getting Started",
+            "pages": [
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/wifi-sensing",
+              "concepts/architecture-overview",
+              "concepts/modality-translation"
+            ]
+          },
+          {
+            "group": "Model Architectures",
+            "pages": [
+              "models/cnn-rnn",
+              "models/adversarial",
+              "models/modality-translation-network"
+            ]
+          },
+          {
+            "group": "Training & Usage",
+            "pages": [
+              "usage/training",
+              "usage/data-preprocessing",
+              "usage/inference"
+            ]
+          },
+          {
+            "group": "Research",
+            "pages": [
+              "research/methodology",
+              "research/results",
+              "research/paper"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Models",
+            "pages": [
+              "api/mlp",
+              "api/cnn-rnn-model",
+              "api/adversarial-model"
+            ]
+          },
+          {
+            "group": "Data Processing",
+            "pages": [
+              "api/data-loading",
+              "api/normalization",
+              "api/preprocessing"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "WiFi-based dense human pose estimation",
+    "Privacy-preserving human sensing without cameras",
+    "Multi-subject pose detection",
+    "CNN+RNN+Adversarial learning architecture",
+    "Modality translation from WiFi CSI to UV coordinates",
+    "Domain adaptation for location independence"
+  ],
+  "publicApiSurface": [
+    "MLP (Multi-Layer Perceptron)",
+    "assemble_model (CNN+RNN)",
+    "assemble_model (Adversarial)",
+    "normalize_data",
+    "zero_padding",
+    "onehot_encoding",
+    "load_data",
+    "custom_loss_label",
+    "custom_loss_domain"
+  ]
+}
